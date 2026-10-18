@@ -11,6 +11,9 @@ export const env = {
   // GitHub code search (repo attribution). Optional: without it the program-id
   // → repo lookup is skipped, every other signal is unaffected.
   GITHUB_TOKEN: process.env.GITHUB_TOKEN ?? "",
+  // Bearer token the rebuilder (github.com/0xmigi/on-record-rebuilds) sends
+  // with each job's result. Unset = POST /api/verify/rebuilds refuses everything.
+  REBUILDS_TOKEN: process.env.REBUILDS_TOKEN ?? "",
   PORT: Number(process.env.PORT ?? 3001),
   PUBLIC_API_URL: process.env.PUBLIC_API_URL ?? "http://localhost:3001",
   REDIS_URL: process.env.REDIS_URL ?? "redis://localhost:6379",

@@ -42,7 +42,7 @@ export {
 } from "./verify/doctor.js";
 export { versionLabels, type VersionLabel, type VersionLabels } from "./verify/labels.js";
 export { buildImageOf, type BuildImage, type ImageKind } from "./verify/image.js";
-export { MAX_TX_VERSION } from "./verify/chain.js";
+export { MAX_TX_VERSION, readProgram, rpcClient, b58encode, type Rpc } from "./verify/chain.js";
 export { osecStatusAll, type OsecRecord } from "./verify/remote.js";
 export * from "./samples.js";
 export { db, schema, type Db } from "./db/client.js";

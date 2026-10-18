@@ -635,3 +635,92 @@ export const fundingTrails = pgTable(
     index("funding_trails_funder_idx").on(t.network, t.funder),
   ],
 );
+
+// ---------------------------------------------------------------------------
+// rebuilds — programs On Record rebuilt from public source and matched byte
+// for byte, without the solana-verify Docker image (github.com/0xmigi/
+// on-record-rebuilds). One row per matched image: a rebuild is a claim about
+// the bytes it was compared with, so `hash` is both the rebuilt hash and what
+// was deployed when it matched. An upgrade doesn't touch the row; the verify
+// API compares `hash` with the program's current hash on every read, and a new
+// match after the upgrade is a new row.
+// ---------------------------------------------------------------------------
+export const rebuilds = pgTable(
+  "rebuilds",
+  {
+    network: text("network").notNull(),
+    programId: text("program_id").notNull(),
+    /** sha256 of the ELF with trailing zero padding stripped (solana-verify's digest) */
+    hash: text("hash").notNull(),
+    repo: text("repo").notNull(),
+    commit: text("commit").notNull(),
+    /** GitHub runner it was built on: 'ubuntu-latest' | 'macos-15' | 'macos-15-intel' */
+    machine: text("machine").notNull(),
+    /** the Solana / Agave release whose cargo-build-sbf built it */
+    solanaVersion: text("solana_version").notNull(),
+    /** null when the build didn't record it (nothing is inferred) */
+    platformTools: text("platform_tools"),
+    /** where repo + commit came from: 'recipe' (on-chain) | 'security.txt' */
+    source: text("source").notNull(),
+    /** which compiler download the deployed file's own build paths point to: 'mac' | 'linux' | 'unknown' */
+    clue: text("clue"),
+    /** bytes in the rebuilt program, trailing padding stripped */
+    sizeBytes: integer("size_bytes"),
+    /** the program's deploy slot when it matched, if On Record had it */
+    deployedSlot: bigint("deployed_slot", { mode: "number" }),
+    /** the public GitHub Actions job that built it */
+    buildLog: text("build_log").notNull(),
+    /** every rebuild tried for this image, in order: {machine, solana, commit, result}, plus the job's
+     *  log and finish time for attempts the rebuilder reported (rebuild_attempts) */
+    attempts: jsonb("attempts")
+      .$type<{ machine: string; solana: string; commit: string; result: string; log?: string; at?: string }[]>()
+      .default([])
+      .notNull(),
+    /** when the matching build finished */
+    rebuiltAt: timestamp("rebuilt_at", { withTimezone: true }).notNull(),
+    /** where the source tree is archived (Tapedrive), once it is */
+    archive: text("archive"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    primaryKey({ name: "rebuilds_pk", columns: [t.network, t.programId, t.hash] }),
+    // /verify/list pages through the newest matches
+    index("rebuilds_rebuilt_at_idx").on(t.network, t.rebuiltAt),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// rebuild_attempts — every rebuild job the rebuilder reported, matched or not:
+// one row per GitHub Actions job. A match also writes a `rebuilds` row; the
+// rest are kept here so a later match can show what was tried before it, and
+// so a program that never matched still has its record of attempts.
+// ---------------------------------------------------------------------------
+export const rebuildAttempts = pgTable(
+  "rebuild_attempts",
+  {
+    /** the public GitHub Actions job: one attempt per job */
+    jobUrl: text("job_url").primaryKey(),
+    network: text("network").notNull(),
+    programId: text("program_id").notNull(),
+    /** the deployed hash the build was compared with */
+    deployedHash: text("deployed_hash").notNull(),
+    /** what the build produced; null when it didn't get that far, or it wasn't recorded (a miss that built
+     *  several files, or a replayed miss whose artifact wasn't read) */
+    rebuiltHash: text("rebuilt_hash"),
+    sizeBytes: integer("size_bytes"),
+    repo: text("repo").notNull(),
+    commit: text("commit").notNull(),
+    /** GitHub runner: 'ubuntu-latest' | 'macos-15' | 'macos-15-intel' */
+    machine: text("machine").notNull(),
+    /** null when the job stopped before a version was chosen */
+    solanaVersion: text("solana_version"),
+    platformTools: text("platform_tools"),
+    /** 'recipe' | 'security.txt' */
+    source: text("source").notNull(),
+    /** 'match' | 'differs' | 'build' | 'install' | 'plan' | 'skip' | 'fetch' */
+    result: text("result").notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("rebuild_attempts_program_idx").on(t.network, t.programId, t.deployedHash)],
+);
