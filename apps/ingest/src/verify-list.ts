@@ -1,6 +1,9 @@
 // ---------------------------------------------------------------------------
-// Which programs On Record verifies right now: the current deployed hash
-// equals a hash it rebuilt. Feeds GET /api/verify/list.
+// What each rebuilt program is on chain right now, and so which ones On Record
+// verifies (the current deployed hash equals a hash it rebuilt). Worked out
+// for every rebuilt program at once and shared: GET /api/verify/list reads the
+// list, /status and /any read one program's state, so the chain cost is the
+// same however many requests come in.
 //
 // The current hash comes from the program's subject row when On Record has
 // one (the poller rewrites it within minutes of an upgrade). Most rebuilt
@@ -16,6 +19,7 @@
 
 import { createHash } from "node:crypto";
 import { b58encode, type Rpc } from "@onrecord/core";
+import type { ProgramNow } from "./verify-status.js";
 
 export interface ListRow {
   programId: string;
@@ -26,10 +30,13 @@ export interface ListRow {
   /** the subject's current hash; null when On Record has none */
   subjectHash: string | null;
   closed: boolean;
+  /** the subject's upgrade authority is removed */
+  frozen?: boolean;
 }
 
-/** current deploy slot; null = closed or not an upgradeable program */
-export type Head = { programData: string; slot: number } | null;
+/** current deploy slot, and whether the upgrade authority is removed;
+ *  null = closed or not an upgradeable program */
+export type Head = { programData: string; slot: number; frozen?: boolean } | null;
 
 export interface ListChain {
   /** a key missing from the map = couldn't be read */
@@ -51,27 +58,33 @@ export function osecOrder(a: string, b: string): number {
  *  program isn't hashed again on every refresh. */
 const misses = new Map<string, { slot: number; hash: string }>();
 
-export async function currentlyVerified(rows: ListRow[], chain: ListChain, concurrency = 4): Promise<string[]> {
-  const byProgram = new Map<string, ListRow[]>();
-  for (const r of rows) byProgram.set(r.programId, [...(byProgram.get(r.programId) ?? []), r]);
-
-  const verified: string[] = [];
+/** Each rebuilt program's current state, by id. A program chain couldn't be
+ *  read for is missing: unknown, never "changed". */
+export async function currentState(rows: ListRow[], chain: ListChain, concurrency = 4): Promise<Map<string, ProgramNow>> {
+  const byProgram = groupRows(rows);
+  const state = new Map<string, ProgramNow>();
   const unread: string[] = [];
   for (const [id, rs] of byProgram) {
     const subject = rs[0]!;
-    if (subject.subjectHash) {
-      if (!subject.closed && rs.some((r) => r.hash === subject.subjectHash)) verified.push(id);
-    } else unread.push(id);
+    if (subject.subjectHash) state.set(id, { hash: subject.subjectHash, frozen: subject.frozen ?? false, closed: subject.closed });
+    else unread.push(id);
   }
 
   const heads = unread.length ? await chain.heads(unread) : new Map<string, Head>();
   const toHash: { id: string; head: NonNullable<Head> }[] = [];
   for (const id of unread) {
-    const head = heads.get(id);
-    if (!head) continue; // closed, not upgradeable, or unread
-    const rs = byProgram.get(id)!;
-    if (rs.some((r) => r.deployedSlot === head.slot)) verified.push(id);
-    else if (misses.get(id)?.slot !== head.slot) toHash.push({ id, head });
+    if (!heads.has(id)) continue; // unread
+    const head = heads.get(id)!;
+    if (!head) {
+      state.set(id, CLOSED);
+      continue;
+    }
+    const frozen = head.frozen ?? false;
+    const same = byProgram.get(id)!.find((r) => r.deployedSlot === head.slot);
+    const miss = misses.get(id);
+    if (same) state.set(id, { hash: same.hash, frozen, closed: false });
+    else if (miss?.slot === head.slot) state.set(id, { hash: miss.hash, frozen, closed: false });
+    else toHash.push({ id, head });
   }
 
   let next = 0;
@@ -80,7 +93,12 @@ export async function currentlyVerified(rows: ListRow[], chain: ListChain, concu
       while (next < toHash.length) {
         const { id, head } = toHash[next++]!;
         const now = await chain.bytes(head.programData);
-        if (!now || now === "closed") continue;
+        if (!now) continue;
+        if (now === "closed") {
+          state.set(id, CLOSED);
+          continue;
+        }
+        state.set(id, { hash: now.hash, frozen: head.frozen ?? false, closed: false });
         const match = byProgram.get(id)!.find((r) => r.hash === now.hash);
         if (!match) {
           misses.set(id, { slot: now.slot, hash: now.hash });
@@ -88,12 +106,32 @@ export async function currentlyVerified(rows: ListRow[], chain: ListChain, concu
         }
         misses.delete(id);
         await chain.learn(id, match.hash, now.slot);
-        verified.push(id);
       }
     }),
   );
+  return state;
+}
 
+/** The programs whose current bytes are bytes On Record rebuilt, in OtterSec's order. */
+export function verifiedIn(rows: ListRow[], state: Map<string, ProgramNow>): string[] {
+  const verified: string[] = [];
+  for (const [id, rs] of groupRows(rows)) {
+    const now = state.get(id);
+    if (now?.hash && !now.closed && rs.some((r) => r.hash === now.hash)) verified.push(id);
+  }
   return verified.sort(osecOrder);
+}
+
+export async function currentlyVerified(rows: ListRow[], chain: ListChain, concurrency = 4): Promise<string[]> {
+  return verifiedIn(rows, await currentState(rows, chain, concurrency));
+}
+
+const CLOSED: ProgramNow = { hash: null, frozen: false, closed: true };
+
+function groupRows(rows: ListRow[]): Map<string, ListRow[]> {
+  const byProgram = new Map<string, ListRow[]>();
+  for (const r of rows) byProgram.set(r.programId, [...(byProgram.get(r.programId) ?? []), r]);
+  return byProgram;
 }
 
 const UPGRADEABLE_LOADER = "BPFLoaderUpgradeab1e11111111111111111111111";
@@ -101,7 +139,8 @@ const PROGRAMDATA_HEADER = 45;
 
 type Accounts = { value: ({ owner: string; data: [string, string] } | null)[] };
 
-/** Program accounts, then ProgramData headers, 100 to a call, 13 bytes each. */
+/** Program accounts, then ProgramData headers, 100 to a call, 13 bytes each:
+ *  tag · deploy slot · whether an upgrade authority is set. */
 export async function readHeads(rpc: Rpc, programIds: string[]): Promise<Map<string, Head>> {
   const out = new Map<string, Head>();
   for (let i = 0; i < programIds.length; i += 100) {
@@ -122,7 +161,12 @@ export async function readHeads(rpc: Rpc, programIds: string[]): Promise<Map<str
       heads.value.forEach((a, j) => {
         const id = pdIds[j]!;
         const data = a ? Buffer.from(a.data[0], "base64") : null;
-        out.set(id, a && data && data.length >= 12 ? { programData: pds.get(id)!, slot: Number(data.readBigUInt64LE(4)) } : null);
+        out.set(
+          id,
+          a && data && data.length >= 13
+            ? { programData: pds.get(id)!, slot: Number(data.readBigUInt64LE(4)), frozen: data[12] === 0 }
+            : null,
+        );
       });
     } catch {
       // this batch stays unread: left off the list, not called changed

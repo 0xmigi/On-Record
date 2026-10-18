@@ -1,11 +1,12 @@
 import { timingSafeEqual } from "node:crypto";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { and, eq, sql } from "drizzle-orm";
 import bs58 from "bs58";
-import { db, env, schema, logger, readProgram, rpcClient, rpcUrl } from "@onrecord/core";
+import { db, env, schema, rpcClient, rpcUrl } from "@onrecord/core";
 import { onRecordStatus, type OsecStatus, type ProgramNow, type RebuildRow } from "../verify-status.js";
 import { parseRebuildReport, recordRebuild, type RebuildReport, type Recorded } from "../rebuild-report.js";
-import { currentlyVerified, readBytes, readHeads } from "../verify-list.js";
+import { currentState, readBytes, readHeads, verifiedIn, type ListChain, type ListRow } from "../verify-list.js";
+import { callerOf, fixedWindow } from "../rate-limit.js";
 
 // ---------------------------------------------------------------------------
 // The verification API: On Record's rebuilds, answered in OtterSec's shape so
@@ -15,6 +16,13 @@ import { currentlyVerified, readBytes, readHeads } from "../verify-list.js";
 //
 // Mainnet only, like OtterSec. Rows only: the rebuilding happens on GitHub,
 // and each job POSTs its result here (rebuild-report.ts).
+//
+// Public and keyless, so the cost of a request can't depend on who asks or
+// how often. A program On Record never rebuilt is one database read. The
+// rebuilt ones without a hash on record share one chain check, at most every
+// 10 minutes, whatever the traffic (snapshot below). OtterSec is asked within
+// a per-minute budget, its answers kept in a bounded cache. And each caller
+// gets 60 requests a minute across the GET endpoints.
 // ---------------------------------------------------------------------------
 
 export interface VerifyDeps {
@@ -28,8 +36,9 @@ export interface VerifyDeps {
 }
 
 /** The current hash comes from the program's subject row, which the live
- *  poller rewrites within minutes of an upgrade, so a read costs no RPC. Only
- *  a program On Record rebuilt but holds no hash for is read from chain. */
+ *  poller rewrites within minutes of an upgrade, so a read costs no RPC. A
+ *  program On Record rebuilt but holds no hash for comes from the shared
+ *  snapshot, never a read of its own. */
 export const dbDeps: VerifyDeps = {
   async rebuildsFor(programId) {
     return db
@@ -60,108 +69,130 @@ export const dbDeps: VerifyDeps = {
     if (s?.hash || !rebuilt) {
       return s ? { hash: s.hash, frozen: s.authorityClass === "none", closed: s.closedAt != null } : null;
     }
-    return chainNow(programId);
+    return (await snapshot.get()).state.get(programId) ?? null;
   },
 
-  osec: osecNow,
-  verified: verifiedNow,
+  osec: (programId) => osec.get(programId),
+  verified: async () => (await snapshot.get()).ids,
   record: (report) => recordRebuild(report),
 };
 
 // OtterSec is asked live, so its badge is always its own current answer,
-// never restated from a copy. Cached 10 min per program (they rate-limit),
-// with a short timeout: an explorer is waiting on this.
-const OSEC_MS = 10 * 60_000;
-const OSEC_DOWN_MS = 60_000;
-const osecCache = new Map<string, { body: OsecStatus | null; at: number }>();
-const osecInFlight = new Map<string, Promise<OsecStatus | null>>();
-
-function osecNow(programId: string): Promise<OsecStatus | null> {
-  const hit = osecCache.get(programId);
-  if (hit && Date.now() - hit.at < (hit.body ? OSEC_MS : OSEC_DOWN_MS)) return Promise.resolve(hit.body);
-  let run = osecInFlight.get(programId);
-  if (!run) {
-    run = fetch(`https://verify.osec.io/status/${programId}`, {
-      headers: { accept: "application/json" },
-      signal: AbortSignal.timeout(5_000),
-    })
-      .then(async (res) => {
-        const body = res.ok ? ((await res.json()) as OsecStatus) : null;
-        return body && typeof body.is_verified === "boolean" ? body : null;
-      })
-      .catch(() => null)
-      .then((body) => {
-        osecCache.set(programId, { body, at: Date.now() });
-        return body;
-      })
-      .finally(() => osecInFlight.delete(programId));
-    osecInFlight.set(programId, run);
-  }
-  return run;
+// never restated from a copy. Each answer is kept 10 min (1 min when they
+// didn't answer), at most `max` of them, oldest dropped first. At most
+// `perMinute` calls go out a minute, so a caller sweeping random addresses
+// can't get this server throttled by OtterSec: past the budget, OtterSec
+// counts as unreachable for that request.
+export function osecLookup(opts: {
+  fetchStatus: (programId: string) => Promise<OsecStatus | null>;
+  max?: number;
+  perMinute?: number;
+  now?: () => number;
+}): { get(programId: string): Promise<OsecStatus | null>; size(): number } {
+  const { fetchStatus, max = 10_000, perMinute = 120, now = Date.now } = opts;
+  const answered = new Map<string, { body: OsecStatus | null; at: number }>();
+  const inFlight = new Map<string, Promise<OsecStatus | null>>();
+  const budget = fixedWindow({ limit: perMinute, windowMs: 60_000, maxKeys: 1, now });
+  const remember = (id: string, body: OsecStatus | null) => {
+    answered.delete(id);
+    answered.set(id, { body, at: now() });
+    if (answered.size > max) answered.delete(answered.keys().next().value!);
+  };
+  return {
+    get(programId) {
+      const hit = answered.get(programId);
+      if (hit && now() - hit.at < (hit.body ? 10 * 60_000 : 60_000)) return Promise.resolve(hit.body);
+      let run = inFlight.get(programId);
+      if (!run) {
+        if (budget.take("osec")) return Promise.resolve(null);
+        run = fetchStatus(programId)
+          .catch(() => null)
+          .then((body) => {
+            remember(programId, body);
+            return body;
+          })
+          .finally(() => inFlight.delete(programId));
+        inFlight.set(programId, run);
+      }
+      return run;
+    },
+    size: () => answered.size,
+  };
 }
 
-const CHAIN_MS = 10 * 60_000;
-const chainCache = new Map<string, { now: ProgramNow | null; at: number }>();
-
-async function chainNow(programId: string): Promise<ProgramNow | null> {
-  const hit = chainCache.get(programId);
-  if (hit && Date.now() - hit.at < CHAIN_MS) return hit.now;
-  try {
-    const read = await readProgram(rpcClient(rpcUrl("mainnet")), programId);
-    const now: ProgramNow | null = read.ok
-      ? { hash: read.program.hash, frozen: read.program.authority === null, closed: false }
-      : /closed/i.test(read.problem)
-        ? { hash: null, frozen: false, closed: true }
-        : null;
-    chainCache.set(programId, { now, at: Date.now() });
-    return now;
-  } catch (err) {
-    // unknown is not "changed": answer without a hash rather than guess
-    logger.warn({ programId, err: String(err) }, "verify: chain read failed");
-    return null;
-  }
+async function fetchOsec(programId: string): Promise<OsecStatus | null> {
+  const res = await fetch(`https://verify.osec.io/status/${programId}`, {
+    headers: { accept: "application/json" },
+    signal: AbortSignal.timeout(5_000),
+  });
+  const body = res.ok ? ((await res.json()) as OsecStatus) : null;
+  return body && typeof body.is_verified === "boolean" ? body : null;
 }
 
-// The list is worked out for every rebuilt program at once (one join, plus a
-// header read per 100 programs On Record holds no hash for), so it is cached
-// whole, and dropped when a new match is recorded.
-const LIST_MS = 10 * 60_000;
-let listCache: { ids: string[]; at: number } | null = null;
-let listInFlight: Promise<string[]> | null = null;
-/** bumped by each recorded match, so a list worked out before it isn't kept */
-let listGen = 0;
+const osec = osecLookup({ fetchStatus: fetchOsec });
 
-function forgetList(): void {
-  listGen++;
-  listCache = null;
+export interface Snapshot {
+  /** each rebuilt program's current state; missing = couldn't be read */
+  state: Map<string, ProgramNow>;
+  /** the programs On Record verifies right now, in OtterSec's order */
+  ids: string[];
 }
 
-function verifiedNow(): Promise<string[]> {
-  if (listCache && Date.now() - listCache.at < LIST_MS) return Promise.resolve(listCache.ids);
-  const gen = listGen;
-  listInFlight ??= listRows()
-    .then((rows) => {
-      const rpc = rpcClient(rpcUrl("mainnet"));
-      return currentlyVerified(rows, {
-        heads: (ids) => readHeads(rpc, ids),
-        bytes: (pd) => readBytes(rpc, pd),
-        async learn(programId, hash, slot) {
-          await db
-            .update(schema.rebuilds)
-            .set({ deployedSlot: slot })
-            .where(and(eq(schema.rebuilds.network, "mainnet"), eq(schema.rebuilds.programId, programId), eq(schema.rebuilds.hash, hash)));
-        },
-      });
-    })
-    .then((ids) => {
-      if (gen === listGen) listCache = { ids, at: Date.now() };
-      return ids;
-    })
-    .finally(() => {
-      listInFlight = null;
-    });
-  return listInFlight;
+// Every rebuilt program's current state, worked out at once (one join, two
+// header reads per 100 programs On Record holds no hash for, and a full read
+// only where a deploy slot moved) and shared by /status, /any and /list.
+// Kept 10 min; concurrent callers wait on the same run; dropped when a new
+// match is recorded.
+export function stateSnapshot(opts: {
+  rows: () => Promise<ListRow[]>;
+  chain: () => ListChain;
+  ttlMs?: number;
+  now?: () => number;
+}): { get(): Promise<Snapshot>; forget(): void } {
+  const { rows, chain, ttlMs = 10 * 60_000, now = Date.now } = opts;
+  let kept: (Snapshot & { at: number }) | null = null;
+  let inFlight: Promise<Snapshot> | null = null;
+  /** bumped by each recorded match, so a snapshot worked out before it isn't kept */
+  let gen = 0;
+  return {
+    get() {
+      if (kept && now() - kept.at < ttlMs) return Promise.resolve(kept);
+      const started = gen;
+      inFlight ??= rows()
+        .then(async (rs) => {
+          const state = await currentState(rs, chain());
+          const snap = { state, ids: verifiedIn(rs, state) };
+          if (started === gen) kept = { ...snap, at: now() };
+          return snap;
+        })
+        .finally(() => {
+          inFlight = null;
+        });
+      return inFlight;
+    },
+    forget() {
+      gen++;
+      kept = null;
+    },
+  };
 }
+
+const snapshot = stateSnapshot({
+  rows: listRows,
+  chain: () => {
+    const rpc = rpcClient(rpcUrl("mainnet"));
+    return {
+      heads: (ids) => readHeads(rpc, ids),
+      bytes: (pd) => readBytes(rpc, pd),
+      async learn(programId, hash, slot) {
+        await db
+          .update(schema.rebuilds)
+          .set({ deployedSlot: slot })
+          .where(and(eq(schema.rebuilds.network, "mainnet"), eq(schema.rebuilds.programId, programId), eq(schema.rebuilds.hash, hash)));
+      },
+    };
+  },
+});
 
 async function listRows() {
   return db
@@ -171,6 +202,7 @@ async function listRows() {
       deployedSlot: schema.rebuilds.deployedSlot,
       subjectHash: schema.subjects.sha256,
       closed: sql<boolean>`coalesce(${schema.subjects.facts}->>'closedAt' is not null, false)`,
+      frozen: sql<boolean>`coalesce(${schema.subjects.authorityClass} = 'none', false)`,
     })
     .from(schema.rebuilds)
     .leftJoin(schema.subjects, and(eq(schema.subjects.id, schema.rebuilds.programId), eq(schema.subjects.network, schema.rebuilds.network)))
@@ -195,17 +227,45 @@ function isPublicKey(id: string): boolean {
   }
 }
 
+const LATE = Symbol("late");
+
+/** The promise's value, or LATE once `ms` pass; the work carries on either way. */
+function within<T>(p: Promise<T>, ms: number): Promise<T | typeof LATE> {
+  let timer: NodeJS.Timeout | undefined;
+  return Promise.race([p, new Promise<typeof LATE>((r) => (timer = setTimeout(() => r(LATE), ms)))]).finally(() => clearTimeout(timer));
+}
+
+/** A rebuilt program whose state isn't known yet: never answered as "not verified". */
+function stillChecking(reply: FastifyReply, late: boolean) {
+  return reply
+    .code(503)
+    .header("retry-after", late ? "15" : "60")
+    .send({ error: late ? "still reading chain; try again shortly" : "couldn't read this program from chain; try again later" });
+}
+
 export function registerVerifyRoutes(
   app: FastifyInstance,
   deps: VerifyDeps = dbDeps,
-  opts: { token: () => string } = { token: () => env.REBUILDS_TOKEN },
+  opts: { token?: () => string; perMinute?: number; deadlineMs?: number } = {},
 ): void {
+  const token = opts.token ?? (() => env.REBUILDS_TOKEN);
+  const deadlineMs = opts.deadlineMs ?? 8_000;
+
+  // 60 requests a minute per caller across the GET endpoints: an explorer
+  // calling from its users' browsers never comes near it; a scraper does
+  const perCaller = fixedWindow({ limit: opts.perMinute ?? 60, windowMs: 60_000 });
+  const limited = async (req: FastifyRequest, reply: FastifyReply) => {
+    const wait = perCaller.take(callerOf(req));
+    if (wait) return reply.code(429).header("retry-after", String(wait)).send({ error: "too many requests: 60 a minute" });
+  };
+
   // GET verify.osec.io/status/<id>, answered from On Record's rebuilds
-  app.get<{ Params: { id: string } }>("/api/verify/status/:id", async (req, reply) => {
+  app.get<{ Params: { id: string } }>("/api/verify/status/:id", { onRequest: limited }, async (req, reply) => {
     const id = req.params.id;
     if (!isPublicKey(id)) return reply.code(400).send({ error: `Invalid public key: ${id}` });
     const rebuilds = await deps.rebuildsFor(id);
-    const now = await deps.programNow(id, rebuilds.length > 0);
+    const now = await within(deps.programNow(id, rebuilds.length > 0), deadlineMs);
+    if (now === LATE || (rebuilds.length > 0 && now === null)) return stillChecking(reply, now === LATE);
     reply.header("cache-control", "public, max-age=60");
     return onRecordStatus(id, rebuilds, now);
   });
@@ -213,13 +273,17 @@ export function registerVerifyRoutes(
   // One call for an explorer: OtterSec's answer when OtterSec verifies it
   // (their badge stays theirs), else On Record's when On Record rebuilt it,
   // else OtterSec's not-verified. `verifier` says whose answer it is.
-  app.get<{ Params: { id: string } }>("/api/verify/any/:id", async (req, reply) => {
+  app.get<{ Params: { id: string } }>("/api/verify/any/:id", { onRequest: limited }, async (req, reply) => {
     const id = req.params.id;
     if (!isPublicKey(id)) return reply.code(400).send({ error: `Invalid public key: ${id}` });
     const [osec, rebuilds] = await Promise.all([deps.osec(id), deps.rebuildsFor(id)]);
     if (osec?.is_verified) return reply.header("cache-control", "public, max-age=60").send({ ...osec, verifier: "ottersec" });
-    const ours = onRecordStatus(id, rebuilds, await deps.programNow(id, rebuilds.length > 0));
-    if (ours.is_verified) return reply.header("cache-control", "public, max-age=60").send(ours);
+    if (rebuilds.length > 0) {
+      const now = await within(deps.programNow(id, true), deadlineMs);
+      if (now === LATE || now === null) return stillChecking(reply, now === LATE);
+      const ours = onRecordStatus(id, rebuilds, now);
+      if (ours.is_verified) return reply.header("cache-control", "public, max-age=60").send(ours);
+    }
     if (osec) return reply.header("cache-control", "public, max-age=60").send({ ...osec, verifier: "ottersec" });
     // OtterSec didn't answer and On Record has no match: saying "not verified"
     // could be wrong, so send the explorer back to OtterSec instead
@@ -228,11 +292,12 @@ export function registerVerifyRoutes(
 
   // GET verify.osec.io/verified-programs/<page>, answered from On Record's
   // rebuilds: every program whose current bytes are bytes On Record rebuilt
-  app.get<{ Querystring: { page?: string } }>("/api/verify/list", async (req, reply) => {
+  app.get<{ Querystring: { page?: string } }>("/api/verify/list", { onRequest: limited }, async (req, reply) => {
     const raw = req.query.page ?? "1";
     if (!/^\d{1,6}$/.test(raw) || Number(raw) < 1) return reply.code(400).send({ error: `Invalid page: ${raw}` });
     const page = Number(raw);
-    const ids = await deps.verified();
+    const ids = await within(deps.verified(), deadlineMs);
+    if (ids === LATE) return stillChecking(reply, true);
     const totalPages = Math.ceil(ids.length / PAGE_SIZE);
     reply.header("cache-control", "public, max-age=300");
     return {
@@ -253,13 +318,13 @@ export function registerVerifyRoutes(
   // The rebuilder reports each job here (github.com/0xmigi/on-record-rebuilds,
   // the last step of recipes.yml and verify.yml). Closed without a token.
   app.post("/api/verify/rebuilds", async (req, reply) => {
-    const token = opts.token();
-    if (!token) return reply.code(503).send({ error: "rebuild reports are not configured" });
-    if (!bearerMatches(req.headers.authorization, token)) return reply.code(401).send({ error: "bad token" });
+    const want = token();
+    if (!want) return reply.code(503).send({ error: "rebuild reports are not configured" });
+    if (!bearerMatches(req.headers.authorization, want)) return reply.code(401).send({ error: "bad token" });
     const parsed = parseRebuildReport(req.body);
     if (!parsed.ok) return reply.code(400).send({ error: parsed.error });
     const stored = await deps.record(parsed.report);
-    if (parsed.report.result === "match") forgetList();
+    if (parsed.report.result === "match") snapshot.forget();
     return { ok: true, program: parsed.report.program, result: parsed.report.result, ...stored };
   });
 }

@@ -70,6 +70,7 @@ export const MESSAGES = {
   verified: "Verified by On Record: rebuilt from public source, byte for byte",
   changed: "On chain program changed since On Record's rebuild",
   closed: "On chain program closed",
+  unread: "On chain program could not be read",
   none: "On chain program not rebuilt by On Record",
 } as const;
 
@@ -125,7 +126,7 @@ export function onRecordStatus(programId: string, rebuilds: RebuildRow[], now: P
 
   return {
     is_verified: Boolean(match),
-    message: match ? MESSAGES.verified : closed ? MESSAGES.closed : MESSAGES.changed,
+    message: match ? MESSAGES.verified : closed ? MESSAGES.closed : current ? MESSAGES.changed : MESSAGES.unread,
     on_chain_hash: current,
     executable_hash: shown.hash,
     repo_url: treeUrl(shown.repo, shown.commit),
