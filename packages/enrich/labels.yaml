@@ -173,6 +173,13 @@ entities:
     programIds:
       - CCTPiPYPc6AsJuwueEnWgSgucamXDZwBd53dQ11YiKX3: Circle CCTP Message Minter
       - CCTPmbSD7gX1bxKPAmg77w8oFzNFpaQiQUWD43TKaecd: Circle CCTP Message Transmitter
+  - name: Circle Gateway
+    slug: circle-gateway
+    category: crosschain
+    website: https://developers.circle.com/gateway
+    programIds:
+      - GATEwy4YxeiEbRJLwB6dXgg7q61e6zBPrMzYj5h1pRXQ: Circle Gateway Wallet
+      - GATEm5SoBJiSw1v2Pz1iPBgUYkXzCUJ27XSXhDfSyzVZ: Circle Gateway Minter
   - name: Crema Finance
     slug: crema
     category: dex
