@@ -41,6 +41,7 @@ import { edgesFor } from "../refs.js";
 import { composeReply } from "../reply.js";
 import { renderCardFor } from "../card.js";
 import { getVerificationView } from "../verification-view.js";
+import { refreshDossier } from "../revalidate.js";
 import { isSyntheticSignature } from "../timeline.js";
 import type { BreakSummary } from "../verification-stamps.js";
 import {
@@ -791,18 +792,28 @@ export function registerPublicRoutes(app: FastifyInstance): void {
   // The verify doctor over the live program, plus every earlier match kept on
   // the record (verification-view.ts). Cached 15 min. A cold check reads the
   // chain, OtterSec and GitHub, so a slow one answers 503 and keeps running to
-  // fill the cache: the page renders without labels rather than waiting.
+  // fill the cache: the page renders without labels rather than waiting. When
+  // that check lands, the page is rebuilt, or it would keep its label-less
+  // render for its whole cache window (a day): every page first visited right
+  // after a deploy did, until 30 Nov.
   app.get<{ Params: { id: string } }>("/api/programs/:id/verification", async (req, reply) => {
     const rows = await db
       .select({ id: schema.subjects.id })
       .from(schema.subjects)
       .where(eq(schema.subjects.id, req.params.id));
     if (!rows[0]) return reply.code(404).send({ error: "unknown program" });
+    const check = getVerificationView(req.params.id);
     const view = await Promise.race([
-      getVerificationView(req.params.id),
+      check,
       new Promise<undefined>((r) => setTimeout(() => r(undefined), VERIFY_DEADLINE_MS)),
     ]);
-    if (view === undefined) return reply.code(503).header("retry-after", "10").send({ error: "still checking" });
+    if (view === undefined) {
+      const id = req.params.id;
+      void check.then((v) => {
+        if (v) refreshDossier(id);
+      });
+      return reply.code(503).header("retry-after", "10").send({ error: "still checking" });
+    }
     if (!view) return reply.code(503).send({ error: "verification check failed" });
     return view;
   });
