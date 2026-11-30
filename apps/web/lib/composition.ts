@@ -21,7 +21,7 @@ import {
 // mapping of recovered facts — nothing inferred, nothing learned.
 // ---------------------------------------------------------------------------
 
-export type SizeBand = "lean" | "moderate" | "heavy";
+export type SizeBand = "light" | "moderate" | "heavy";
 
 export interface ModuleGroup {
   dir: string; // top-level source dir: instructions / state / adapters / cpi …
@@ -73,7 +73,7 @@ const PROTOCOL_KEYWORDS: { re: RegExp; name: string }[] = [
 
 function sizeBand(bytes: number | null): SizeBand | null {
   if (bytes == null) return null;
-  if (bytes < 64 * 1024) return "lean";
+  if (bytes < 64 * 1024) return "light";
   if (bytes < 256 * 1024) return "moderate";
   return "heavy";
 }

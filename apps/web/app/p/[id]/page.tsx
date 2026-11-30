@@ -68,7 +68,7 @@ const EVENT_LABELS: Record<ApiRawEvent["type"], string> = {
 
 // Size bar fill: log scale across the range programs actually occupy (~8 KB to
 // ~4 MiB), NOT the 10 MiB account ceiling almost nothing reaches. This keeps the
-// fill aligned with the lean/moderate/heavy bands; true whales (4 MiB+) cap at full.
+// fill aligned with the light/moderate/heavy bands; true whales (4 MiB+) cap at full.
 function sizeFillPct(bytes: number): number {
   const FLOOR = Math.log10(8 * 1024);
   const CEIL = Math.log10(4 * 1024 * 1024);

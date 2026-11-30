@@ -73,7 +73,7 @@ function activeCount(d: Draft): number {
 }
 
 // The tone carries the app's meaning-color language: good = green (safe /
-// lean), warn = accent (risky / heavy), merit = green-on-select (a quality
+// light), warn = accent (risky / heavy), merit = green-on-select (a quality
 // signal you're filtering FOR), neutral = no inherent good/bad.
 type Tone = "good" | "warn" | "merit" | "neutral";
 
@@ -166,9 +166,9 @@ const SBPF_HINT: Record<SbpfFacet, string> = {
   v0: "Current build targets sBPF v0",
 };
 
-// tone per option on the two "meaning" axes (safe → risky, lean → heavy)
+// tone per option on the two "meaning" axes (safe → risky, light → heavy)
 const AUTHORITY_TONE: Record<AuthorityFacet, Tone> = { immutable: "good", multisig: "neutral", hot: "warn" };
-const SIZE_TONE: Record<SizeBand, Tone> = { lean: "good", moderate: "neutral", heavy: "warn" };
+const SIZE_TONE: Record<SizeBand, Tone> = { light: "good", moderate: "neutral", heavy: "warn" };
 
 const FRAMEWORK_HINT: Record<FrameworkFacet, string> = {
   anchor: "Anchor, any line — the one framework reliably fingerprinted on-chain",

@@ -21,7 +21,7 @@ export type View = "novel" | "variant" | "recycled";
 // Mirrors composition.ts SizeBand thresholds — kept local so the radar list
 // (which only has sizeBytes, not a derived band) can bucket without importing
 // the dossier-oriented composition module.
-export type SizeBand = "lean" | "moderate" | "heavy";
+export type SizeBand = "light" | "moderate" | "heavy";
 // The rug-risk lens over authorityClass: immutable = no upgrade authority, multisig =
 // Squads-governed, hot = one key can swap the code.
 export type AuthorityFacet = "immutable" | "multisig" | "hot";
@@ -32,7 +32,7 @@ export type AuthorityFacet = "immutable" | "multisig" | "hot";
 // those two apart) as "anchor-v1". Plain "anchor" keeps both.
 export type FrameworkFacet = Exclude<Framework, "unknown"> | "anchor-v1" | "anchor-v2";
 export const FILTER_FRAMEWORKS: FrameworkFacet[] = ["anchor", "anchor-v1", "anchor-v2", "pinocchio", "quasar", "lean", "native"];
-export const SIZE_BANDS: SizeBand[] = ["lean", "moderate", "heavy"];
+export const SIZE_BANDS: SizeBand[] = ["light", "moderate", "heavy"];
 export const AUTHORITY_FACETS: AuthorityFacet[] = ["immutable", "multisig", "hot"];
 // "unknown" is the absence of a category, not a selectable facet. Ordered by
 // how much of the corpus each holds, so the useful filters come first.
@@ -53,13 +53,13 @@ export const FILTER_CATEGORIES: Category[] = [
 ];
 
 export const SIZE_BAND_LABEL: Record<SizeBand, string> = {
-  lean: "lean",
+  light: "light",
   moderate: "medium",
   heavy: "heavy",
 };
 
 export const SIZE_BAND_HINT: Record<SizeBand, string> = {
-  lean: "under 64 KB",
+  light: "under 64 KB",
   moderate: "64–256 KB",
   heavy: "256 KB and up",
 };
@@ -172,6 +172,8 @@ export function parseFramework(v: string | undefined): FrameworkFacet | null {
 }
 
 export function parseSize(v: string | undefined): SizeBand | null {
+  // "lean" was this band's name until Lean (the language) became a framework
+  if (v === "lean") return "light";
   return v && (SIZE_BANDS as string[]).includes(v) ? (v as SizeBand) : null;
 }
 
@@ -193,7 +195,7 @@ export function parseCategory(v: string | undefined): Category | null {
 /** Bucket a raw byte size into a band. Same thresholds as composition.ts. */
 export function sizeBandOf(bytes: number | null): SizeBand | null {
   if (bytes == null) return null;
-  if (bytes < 64 * 1024) return "lean";
+  if (bytes < 64 * 1024) return "light";
   if (bytes < 256 * 1024) return "moderate";
   return "heavy";
 }

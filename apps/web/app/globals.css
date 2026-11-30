@@ -2226,7 +2226,7 @@ a.copy-addr-text:hover {
 }
 
 /* --- semantic tones (the app's meaning-colors) --------------------------- */
-/* good = green (safe / lean) and warn = accent (risky / heavy) are colored at
+/* good = green (safe / light) and warn = accent (risky / heavy) are colored at
    rest, mirroring the dossier's size bands — the axis reads before you select.
    merit = a quality signal: neutral until you switch it on, then green. */
 .facet-chip.tone-good {
@@ -5087,7 +5087,7 @@ a.copy-addr-text:hover {
   top: 0;
   bottom: 0;
 }
-.size-fill-lean {
+.size-fill-light {
   background: var(--green);
 }
 .size-fill-moderate {
@@ -5096,7 +5096,7 @@ a.copy-addr-text:hover {
 .size-fill-heavy {
   background: var(--accent);
 }
-.size-band-lean {
+.size-band-light {
   color: var(--green);
 }
 .size-band-heavy {
@@ -9234,7 +9234,7 @@ a.vguide-value:hover {
   font-size: 10px;
   color: var(--ink-faint);
 }
-.ov-note.size-band-lean {
+.ov-note.size-band-light {
   color: var(--green);
 }
 .ov-note.size-band-moderate {
