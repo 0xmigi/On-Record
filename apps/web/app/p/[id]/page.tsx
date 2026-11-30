@@ -26,6 +26,7 @@ import { deriveComposition } from "@/lib/composition";
 import { TIER_ORDER } from "@/lib/primitives";
 import { deriveLifecycle, botKind, BOT_LABEL } from "@/lib/lifecycle";
 import { ANCHOR_LINE, builtWith } from "@/lib/frameworks";
+import { EVIDENCE_LABEL } from "@/lib/languages";
 import { BotExplainer } from "@/components/BotExplainer";
 import { SectionHeader } from "@/components/SectionHeader";
 import { SaveButton } from "@/components/SaveButton";
@@ -290,6 +291,9 @@ export default async function ProgramDossierPage({
   // holds upgrade rights
   const handedOff = liveV && !verifiedNow ? verification?.versions?.[liveV.hash]?.reproduced ?? null : null;
   const rebuild = verifiedNow ? null : rebuiltFromSource(id, verification?.current?.hash);
+  // Custom toolchain: the language only from evidence outside the binary
+  // (packages/core/src/language.ts, written by the ingest language sweep)
+  const language = program.language ?? null;
   const usage = storedUsage.usage;
   const usageSampledAt = storedUsage.sampledAt;
 
@@ -451,10 +455,18 @@ export default async function ProgramDossierPage({
         program.frameworkSource === "source" && program.sourceFramework
           ? `Named by its source repo ${program.sourceFramework.repo}, where the binary can't tell.`
           : null,
+        language ? `Written in ${language.language} (${EVIDENCE_LABEL[language.evidence]}): ${language.detail}` : null,
       ]
         .filter(Boolean)
         .join(" "),
-      v: comp.framework.label ? (
+      v: language ? (
+        <>
+          <a className="receipt-link" href={language.href} target="_blank" rel="noopener noreferrer">
+            {language.language}
+          </a>
+          <span className="ov-note">{EVIDENCE_LABEL[language.evidence]}</span>
+        </>
+      ) : comp.framework.label ? (
         <>
           {comp.framework.label}
           {program.anchor ? <span className="cell-dim"> {ANCHOR_LINE[program.anchor.line].label}</span> : null}
@@ -980,7 +992,11 @@ export default async function ProgramDossierPage({
             <span className={`cat-chip cat-${program.category}`}>
               {categoryLabel(program.category)}
             </span>
-            {builtWith(program.framework, program.anchor) ? (
+            {language ? (
+              <span className="fw-chip" title={`${EVIDENCE_LABEL[language.evidence]}: ${language.detail}`}>
+                {language.language}
+              </span>
+            ) : builtWith(program.framework, program.anchor) ? (
               <span className="fw-chip">{builtWith(program.framework, program.anchor)}</span>
             ) : null}
             {program.deployType === "upgrade" && program.upgradeCount > 0 ? (

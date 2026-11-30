@@ -31,7 +31,7 @@ export type AuthorityFacet = "immutable" | "multisig" | "hot";
 // it: v2 apart, and everything before it (0.x or 1.x — the bytes can't tell
 // those two apart) as "anchor-v1". Plain "anchor" keeps both.
 export type FrameworkFacet = Exclude<Framework, "unknown"> | "anchor-v1" | "anchor-v2";
-export const FILTER_FRAMEWORKS: FrameworkFacet[] = ["anchor", "anchor-v1", "anchor-v2", "pinocchio", "quasar", "native"];
+export const FILTER_FRAMEWORKS: FrameworkFacet[] = ["anchor", "anchor-v1", "anchor-v2", "pinocchio", "quasar", "lean", "native"];
 export const SIZE_BANDS: SizeBand[] = ["lean", "moderate", "heavy"];
 export const AUTHORITY_FACETS: AuthorityFacet[] = ["immutable", "multisig", "hot"];
 // "unknown" is the absence of a category, not a selectable facet. Ordered by
@@ -71,6 +71,7 @@ export const FRAMEWORK_LABEL: Record<FrameworkFacet, string> = {
   pinocchio: "Pinocchio",
   native: "Native",
   quasar: "Quasar",
+  lean: "Lean",
   custom: "Custom toolchain",
 };
 
@@ -82,6 +83,7 @@ export const STATS_FRAMEWORK_FACET: Record<string, FrameworkFacet> = {
   pinocchio: "pinocchio",
   native: "native",
   quasar: "quasar",
+  lean: "lean",
 };
 
 /** Same split as funnel.ts frameworkKey: a v1-line or unlined Anchor build is

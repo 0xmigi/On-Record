@@ -16,6 +16,7 @@ import {
   type RepoLink,
   type SecurityTxt,
   type SourceFrameworkFact,
+  type LanguageFact,
 } from "@onrecord/core";
 import { readBuildClues } from "./buildclues.js";
 
@@ -119,6 +120,7 @@ export function serializeProgram(
     closedAt?: string;
     interest?: ApiProgram["interest"];
     sourceFramework?: SourceFrameworkFact;
+    language?: LanguageFact;
   };
   // A framework the binary cannot name, confirmed from the program's own repo.
   // Never over an Anchor reading: the bytes prove Anchor, a repo only claims.
@@ -126,6 +128,8 @@ export function serializeProgram(
     facts.sourceFramework?.framework && profile?.framework !== "anchor"
       ? facts.sourceFramework.framework
       : null;
+  // Lean: a custom-toolchain binary with evidence outside it (language.ts)
+  const lean = profile?.framework === "custom" && facts.language?.language === "Lean";
   // either home counts: the binary, or the PMP security account
   const secSource = securityTxtSource(facts);
   return {
@@ -153,8 +157,8 @@ export function serializeProgram(
     // needs it to collapse a family into one card
     crate: row.crate,
     clusterSize,
-    framework: fromSource ?? profile?.framework ?? null,
-    frameworkSource: fromSource ? "source" : profile?.framework ? "binary" : null,
+    framework: fromSource ?? (lean ? "lean" : null) ?? profile?.framework ?? null,
+    frameworkSource: fromSource ? "source" : lean ? "evidence" : profile?.framework ? "binary" : null,
     anchor: profile?.anchor ?? null,
     capabilities: profile?.capabilities ?? [],
     integrations: profile?.integrations ?? [],
@@ -224,6 +228,7 @@ export function serializeProgramDetail(
     pmpSecurity?: unknown;
     repoLink?: RepoLink;
     sourceFramework?: SourceFrameworkFact;
+    language?: LanguageFact;
     activity?: { t: number; c: number }[];
     rate?: { t: number; r: number }[];
     compute?: {
@@ -270,6 +275,8 @@ export function serializeProgramDetail(
     pmpSecurityTxt: readPmpSecurity(facts.pmpSecurity),
     // only a positive verdict is evidence for the page; a miss is bookkeeping
     sourceFramework: facts.sourceFramework?.framework ? facts.sourceFramework : null,
+    // custom toolchain only: the language and the evidence for it (language.ts)
+    language: facts.language ?? null,
     // the repo URL is a search hit rendered as an href — same scheme guard as
     // every other string that came out of a binary or a third party
     repoLink:

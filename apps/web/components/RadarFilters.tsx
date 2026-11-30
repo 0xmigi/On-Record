@@ -176,8 +176,9 @@ const FRAMEWORK_HINT: Record<FrameworkFacet, string> = {
   "anchor-v2": "Anchor 2, the rewrite on Pinocchio — recognised by its account-validation logs",
   pinocchio: "Pinocchio — inferred from binary shape",
   quasar: "Quasar — named from the program's source; its binary reads as Pinocchio",
+  lean: "Lean via lean-svm — named only from a verified build or its authors' own deploy list; its binary just reads as a custom toolchain",
   native: "Native — inferred from binary shape",
-  custom: "Not built by the Rust/LLVM toolchain (Lean via lean-svm, sBPF assembly) — inferred from ELF layout",
+  custom: "Not built by the Rust/LLVM toolchain (Lean via lean-svm, C, sBPF assembly) — inferred from ELF layout",
 };
 
 export function RadarFilters({ params }: { params: RadarParams }) {

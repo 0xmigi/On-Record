@@ -24,8 +24,10 @@ import { createHash } from "node:crypto";
 /** "quasar" is never read off the bytes — its builds look like Pinocchio. It
  *  is assigned from source only (apps/ingest/src/source-framework.ts).
  *  "custom" = an ELF Solana's Rust/LLVM toolchain did not lay out: Lean 4 via
- *  lean-svm, hand-written sBPF assembly. See builtOutsideLlvm(). */
-export type Framework = "anchor" | "pinocchio" | "native" | "quasar" | "custom" | "unknown";
+ *  lean-svm, C, hand-written sBPF assembly. See builtOutsideLlvm().
+ *  "lean" is never read off the bytes either: a custom-toolchain program with
+ *  evidence it was written in Lean (language.ts, facts.language). */
+export type Framework = "anchor" | "pinocchio" | "native" | "quasar" | "lean" | "custom" | "unknown";
 
 /**
  * Which line of Anchor built the binary — only as finely as the bytes prove it.

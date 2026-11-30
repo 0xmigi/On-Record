@@ -28,8 +28,21 @@ export type Category =
   | "unknown";
 export type AuthorityClass = "none" | "squads" | "program" | "hot_wallet" | null;
 /** "quasar" only ever comes from source — its binary reads as Pinocchio. */
-/** "custom" = an ELF Solana's Rust/LLVM toolchain didn't lay out (lean-svm, sBPF assembly). */
-export type Framework = "anchor" | "pinocchio" | "native" | "quasar" | "custom" | "unknown";
+/** "custom" = an ELF Solana's Rust/LLVM toolchain didn't lay out (lean-svm, C, sBPF assembly). */
+/** "lean" = a custom-toolchain program with evidence it was written in Lean (`language`). */
+export type Framework = "anchor" | "pinocchio" | "native" | "quasar" | "lean" | "custom" | "unknown";
+
+/** The language of a custom-toolchain program and the evidence for it
+ *  (packages/core/src/language.ts). Never read off the binary. */
+export interface ProgramLanguage {
+  language: "Lean" | "C";
+  /** verified = OtterSec rebuilt it from a Lean repo · authors = their own
+   *  deploy list names it · source = its declared repo is in that language */
+  evidence: "verified" | "authors" | "source";
+  detail: string;
+  href: string;
+  checkedAt?: string;
+}
 
 /** Which Anchor line built the binary — only as finely as the bytes prove it
  *  (packages/core/src/profile.ts). */
@@ -98,7 +111,7 @@ export interface ApiProgram {
   framework: Framework | null;
   /** binary = read off the ELF · source = the program's repo says so, because
    *  the binary cannot (older API builds omit this) */
-  frameworkSource?: "binary" | "source" | null;
+  frameworkSource?: "binary" | "source" | "evidence" | null;
   anchor: AnchorBuild | null;
   capabilities: string[];
   integrations: string[];
@@ -275,6 +288,8 @@ export interface ApiProgramDetail extends ApiProgram {
   pmpSecurityTxt?: PmpSecurityTxt | null;
   /** present when `framework` came from source */
   sourceFramework?: SourceFrameworkFact | null;
+  /** custom toolchain only (older API builds omit it) */
+  language?: ProgramLanguage | null;
   /** repo found by searching public code for the program id. An inference —
    *  kept apart from repoUrl, which somebody declared. */
   repoLink?: RepoLink | null;

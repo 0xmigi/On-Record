@@ -42,6 +42,7 @@ export const DETECTION_RELIABLE: Record<Framework, boolean> = {
   pinocchio: false,
   native: false,
   quasar: false,
+  lean: false,
   custom: false,
   unknown: false,
 };
@@ -72,6 +73,7 @@ export function builtWith(framework: Framework | null, anchor: AnchorBuild | nul
   if (!framework || framework === "unknown") return null;
   if (framework === "anchor" && anchor?.line === "2.x") return "anchor v2";
   if (framework === "custom") return "custom toolchain";
+  if (framework === "lean") return "Lean";
   return framework;
 }
 
@@ -156,6 +158,26 @@ export const FRAMEWORK_INFO: Record<Framework, FrameworkInfo> = {
       docsUrl: "https://quasar-lang.com",
     },
   },
+  lean: {
+    key: "lean",
+    label: "Lean",
+    positioning: "proofs · lean-svm · experimental",
+    read: "Written in Lean 4 and compiled straight to sBPF by lean-svm, with no Rust or LLVM in between. The same code can carry machine-checked proofs.",
+    tradeoff:
+      "Proofs about the exact functions that run, and very small, cheap code. In exchange: a compiler from November 2026, almost no tooling, and proofs that only cover what their statements say.",
+    detection:
+      "Never from the binary: a lean-svm build has the same minimal shape as C or hand-written assembly. On Record calls a program Lean only on evidence outside it: a verified build from a Lean repo, or its authors' own deploy list naming it.",
+    explainer: {
+      author: "Lean 4, compiled by lean-svm (toly, November 2026).",
+      whatIs:
+        "Lean is a programming language and proof assistant. lean-svm compiles Lean code to Solana's sBPF directly, so properties proven about a function are proven about the code that runs on chain.",
+      whenToPick:
+        "When you want machine-checked guarantees about the program itself, and can live with research-grade tooling. Proofs are not an audit: they say what their statements say, nothing more.",
+      onChain:
+        "No Rust panic paths and, in a v3 build, no readable text at all. Lean Verify (leanclient.app/verify) lets OtterSec's verifier rebuild one from source, which is how a Lean program earns the verified mark.",
+      docsUrl: "https://github.com/aeyakovenko/lean-svm",
+    },
+  },
   custom: {
     key: "custom",
     label: "Custom toolchain",
@@ -164,11 +186,11 @@ export const FRAMEWORK_INFO: Record<Framework, FrameworkInfo> = {
     tradeoff:
       "Whoever wrote the compiler or assembler decides everything the Rust toolchain normally would. That can mean very small, cheap code, and it means none of the usual tooling or fingerprints apply.",
     detection:
-      "Inferred from the ELF layout: .text straight after the program headers, the entrypoint at its first byte, and none of the sections or section order LLVM's linker always writes. Lean 4 programs built with lean-svm and hand-written sBPF assembly both look like this, so the binary alone can't say which one built it.",
+      "Inferred from the ELF layout: .text straight after the program headers, the entrypoint at its first byte, and none of the sections or section order LLVM's linker always writes. Lean 4 built with lean-svm, C, and hand-written sBPF assembly all look like this, so the binary alone can't say which one built it. A language is shown only where something outside the binary says: a verified build, the authors' own deploy list, or the source repo.",
     explainer: {
       author: "Any toolchain other than Solana's platform-tools (Rust/LLVM).",
       whatIs:
-        "Most Solana programs are Rust compiled through LLVM. A few are written another way: in sBPF assembly by hand, or in Lean 4 and compiled straight to sBPF by lean-svm, toly's compiler from November 2026, which lets the same Lean code carry machine-checked proofs.",
+        "Most Solana programs are Rust compiled through LLVM. A few are written another way: in sBPF assembly by hand, in C, or in Lean 4 and compiled straight to sBPF by lean-svm, toly's compiler from November 2026, which lets the same Lean code carry machine-checked proofs.",
       whenToPick:
         "Squeezing out the last compute unit, or proving properties of the exact code that runs. Both are research territory, and neither comes with an audit.",
       onChain:

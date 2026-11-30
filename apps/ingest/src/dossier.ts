@@ -16,6 +16,7 @@ import {
   type Network,
   type SecurityTxt,
   type SourceFrameworkFact,
+  type LanguageFact,
   type TrafficSample,
 } from "@onrecord/core";
 import { familyFor } from "./interest.js";
@@ -216,6 +217,7 @@ export async function buildDossier(programId: string, opts: DossierOptions = {})
     hasSecurityTxt?: boolean;
     pmpSecurity?: unknown;
     sourceFramework?: SourceFrameworkFact;
+    language?: LanguageFact;
     website?: string;
     social?: string;
     upgradeCount?: number;
@@ -323,7 +325,9 @@ export async function buildDossier(programId: string, opts: DossierOptions = {})
     : profile?.framework === "anchor" && profile.anchor
       ? `anchor ${profile.anchor.line}`
       : profile?.framework === "custom"
-        ? "custom toolchain (not Rust/LLVM)"
+        ? facts.language
+          ? `${facts.language.language}, custom toolchain (language from ${facts.language.evidence === "verified" ? "a verified build" : facts.language.evidence === "authors" ? "its authors' deploy list" : "its declared source"}: ${facts.language.detail} ${facts.language.href})`
+          : "custom toolchain (not Rust/LLVM; language unknown, the binary can't say)"
         : (profile?.framework ?? "framework unknown");
 
   // --- header ---------------------------------------------------------------

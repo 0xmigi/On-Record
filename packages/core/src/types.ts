@@ -10,6 +10,7 @@ import type { NearestWeakness } from "./lineage.js";
 
 import type { AnchorBuild, Framework, ProgramProfile } from "./profile.js";
 import type { PmpSecurityTxt, SecurityTxtSource } from "./pmp-security.js";
+import type { LanguageFact } from "./language.js";
 
 export type Network = "mainnet" | "devnet";
 
@@ -357,7 +358,8 @@ export interface ApiProgram {
   framework: Framework | null;
   /** where `framework` came from: the binary, or the program's own source
    *  repo when the binary cannot tell (Quasar reads as Pinocchio) */
-  frameworkSource: "binary" | "source" | null;
+  /** evidence = "lean" from facts.language (language.ts), never the bytes */
+  frameworkSource: "binary" | "source" | "evidence" | null;
   /** which Anchor line built it, with the markers behind the verdict — null
    *  when not Anchor, or when the stored profile predates the classifier */
   anchor: AnchorBuild | null;
@@ -546,6 +548,8 @@ export interface ApiProgramDetail extends ApiProgram {
   /** the source check behind a framework the binary cannot name — which repo,
    *  which crate declares this program id, and what that crate builds with */
   sourceFramework: SourceFrameworkFact | null;
+  /** custom toolchain only: the language and its evidence (language.ts) */
+  language: LanguageFact | null;
   /** the canonical PMP security account, read as a security.txt. Present even
    *  when it does not count (no contact, no policy) — `counts` says which. */
   pmpSecurityTxt: PmpSecurityTxt | null;

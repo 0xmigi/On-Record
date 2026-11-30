@@ -10,6 +10,7 @@ import { sweepVerification, sweepVerificationHistory, sweepVerifyPending } from 
 import { sweepMentions } from "./x-bot.js";
 import { syncPmpSecurity } from "./pmp-security-sync.js";
 import { sweepSourceFramework } from "./source-framework.js";
+import { sweepLanguage } from "./language.js";
 import { sweepAlerts } from "./alerts.js";
 import { sweepAuthority } from "./authority-sweep.js";
 
@@ -82,6 +83,14 @@ export function startCron(): void {
   // GITHUB_TOKEN. Costs no RPC.
   every(Number(process.env.SOURCE_FRAMEWORK_INTERVAL_MS ?? 6 * 3_600_000), "source-framework-sweep", async () => {
     await sweepSourceFramework();
+  });
+
+  // the language of custom-toolchain programs (Lean, C), from evidence outside
+  // the binary: a verified build from a Lean repo, the authors' own deploy
+  // list, a declared repo (language.ts). ~56 programs; only verified ones cost
+  // a raw.githubusercontent.com read. No RPC.
+  every(Number(process.env.LANGUAGE_INTERVAL_MS ?? 6 * 3_600_000), "language-sweep", async () => {
+    await sweepLanguage();
   });
 
   // fast path: programs that just deployed AND have an on-chain verification

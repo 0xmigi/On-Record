@@ -172,16 +172,19 @@ type SubjectLite = {
  *  the bare profile hides: Anchor v2 (a rewrite on Pinocchio — its own line
  *  in profile.anchor, but still `anchor` in profile.framework) and Quasar,
  *  which the binary reads as Pinocchio and only its source can name
- *  (source-framework.ts). Same precedence as the serializer: never relabel
+ *  (source-framework.ts). Lean, likewise, only from evidence outside the
+ *  binary (language.ts). Same precedence as the serializer: never relabel
  *  an Anchor binary from source. */
 function frameworkKey(s: SubjectLite): string {
-  return frameworkKeyOf(s.profile?.framework, s.profile?.anchor?.line, s.facts?.sourceFramework);
+  return frameworkKeyOf(s.profile?.framework, s.profile?.anchor?.line, s.facts?.sourceFramework, s.facts?.language);
 }
 
-function frameworkKeyOf(framework: unknown, anchorLine: unknown, sourceFramework: unknown): string {
+function frameworkKeyOf(framework: unknown, anchorLine: unknown, sourceFramework: unknown, language?: unknown): string {
   const fw = typeof framework === "string" ? framework : "unknown";
   const source = (sourceFramework as { framework?: string | null } | null | undefined)?.framework;
   if (source && fw !== "anchor") return source;
+  // a custom-toolchain program with evidence it was written in Lean (language.ts)
+  if (fw === "custom" && (language as { language?: string } | null | undefined)?.language === "Lean") return "lean";
   if (fw === "anchor" && anchorLine === "2.x") return "anchor v2";
   return fw;
 }
@@ -195,7 +198,7 @@ const SBPF_TREND_MIN_COVERAGE = 0.9;
 
 /** Shown even at zero, so the panel says "none this window" rather than
  *  leaving it unclear whether these are tracked at all. */
-const ALWAYS_LISTED = ["anchor v2", "quasar"];
+const ALWAYS_LISTED = ["anchor v2", "quasar", "lean"];
 
 /** The rich funnel for a trailing window. */
 export async function computeWindowFunnel(
@@ -966,6 +969,7 @@ type UnpackedRow = {
   sbpf: unknown;
   closed: boolean;
   source_framework: unknown;
+  language: unknown;
   build_machine: unknown;
   build_crates: unknown;
   has_security_txt: unknown;
@@ -984,7 +988,8 @@ async function unpackedSubjects(network: Network, start: Date): Promise<{ subs: 
       p.framework, p.anchor -> 'line' as anchor_line, p.integrations, p.capabilities,
       p."sbpfVersion" as sbpf,
       f."closedAt" is not null as closed,
-      f."sourceFramework" as source_framework, f."buildMachine" as build_machine, f."buildCrates" as build_crates,
+      f."sourceFramework" as source_framework, f."language" as language,
+      f."buildMachine" as build_machine, f."buildCrates" as build_crates,
       f."hasSecurityTxt" as has_security_txt, f."securityTxt" as security_txt,
       f."pmpSecurity" as pmp_security
     from subjects s
@@ -992,7 +997,7 @@ async function unpackedSubjects(network: Network, start: Date): Promise<{ subs: 
       framework jsonb, anchor jsonb, integrations jsonb, capabilities jsonb, "sbpfVersion" jsonb
     ) on true
     left join lateral jsonb_to_record(s.facts) as f(
-      "closedAt" jsonb, "sourceFramework" jsonb, "buildMachine" jsonb, "buildCrates" jsonb,
+      "closedAt" jsonb, "sourceFramework" jsonb, "language" jsonb, "buildMachine" jsonb, "buildCrates" jsonb,
       "hasSecurityTxt" jsonb, "securityTxt" jsonb, "pmpSecurity" jsonb
     ) on true
     where s.network = ${network} and s.kind = 'program'
@@ -1030,6 +1035,7 @@ async function unpackedSubjects(network: Network, start: Date): Promise<{ subs: 
         : null,
       facts: {
         sourceFramework: r.source_framework,
+        language: r.language,
         buildMachine: r.build_machine,
         buildCrates: r.build_crates,
         hasSecurityTxt: r.has_security_txt,
@@ -1150,13 +1156,13 @@ async function unpackedUpgrades(network: Network, start: Date): Promise<UpgradeR
       (s.profile ->> 'sbpfVersion')::int as sbpf, s.verified, s.idl_present,
       s.name, s.repo_url, s.authority_class,
       s.profile ->> 'framework' as framework, s.profile -> 'anchor' ->> 'line' as anchor_line,
-      f."sourceFramework" as source_framework,
+      f."sourceFramework" as source_framework, f."language" as language,
       f."buildMachine" as machine, f."buildCrates" as crates,
       f."hasSecurityTxt" as has_security_txt, f."securityTxt" as security_txt,
       f."pmpSecurity" as pmp_security
     from subjects s
     left join lateral jsonb_to_record(s.facts) as f(
-      "closedAt" jsonb, "sourceFramework" jsonb, "buildMachine" jsonb, "buildCrates" jsonb,
+      "closedAt" jsonb, "sourceFramework" jsonb, "language" jsonb, "buildMachine" jsonb, "buildCrates" jsonb,
       "hasSecurityTxt" jsonb, "securityTxt" jsonb, "pmpSecurity" jsonb
     ) on true
     where s.network = ${network} and s.kind = 'program' and s.deploy_type = 'upgrade'
@@ -1170,6 +1176,7 @@ async function unpackedUpgrades(network: Network, start: Date): Promise<UpgradeR
     framework: string | null;
     anchor_line: string | null;
     source_framework: unknown;
+    language: unknown;
     machine: unknown;
     crates: unknown;
     name: string | null;
@@ -1182,7 +1189,7 @@ async function unpackedUpgrades(network: Network, start: Date): Promise<UpgradeR
   return rows.map((r) => ({
     atMs: r.at_ms,
     sbpf: r.sbpf,
-    fw: frameworkKeyOf(r.framework ?? undefined, r.anchor_line, r.source_framework),
+    fw: frameworkKeyOf(r.framework ?? undefined, r.anchor_line, r.source_framework, r.language),
     machine: r.machine,
     crates: r.crates,
     name: r.name,
@@ -1209,6 +1216,7 @@ function slimProfile() {
 function slimFacts() {
   return sql<Record<string, unknown> | null>`case when ${schema.subjects.facts} is null then null else jsonb_build_object(
     'sourceFramework', ${schema.subjects.facts} -> 'sourceFramework',
+    'language', ${schema.subjects.facts} -> 'language',
     'buildMachine', ${schema.subjects.facts} -> 'buildMachine',
     'buildCrates', ${schema.subjects.facts} -> 'buildCrates',
     'hasSecurityTxt', ${schema.subjects.facts} -> 'hasSecurityTxt',
@@ -1224,6 +1232,7 @@ async function upgradesKeyByKey(network: Network, start: Date, live: SQL): Promi
       framework: sql<string | null>`${schema.subjects.profile} ->> 'framework'`,
       anchorLine: sql<string | null>`${schema.subjects.profile} -> 'anchor' ->> 'line'`,
       sourceFramework: sql<unknown>`${schema.subjects.facts} -> 'sourceFramework'`,
+      language: sql<unknown>`${schema.subjects.facts} -> 'language'`,
       machine: sql<unknown>`${schema.subjects.facts} -> 'buildMachine'`,
       crates: sql<unknown>`${schema.subjects.facts} -> 'buildCrates'`,
       name: schema.subjects.name,
@@ -1246,9 +1255,9 @@ async function upgradesKeyByKey(network: Network, start: Date, live: SQL): Promi
         live,
       ),
     );
-  return rows.map(({ framework, anchorLine, sourceFramework, ...r }) => ({
+  return rows.map(({ framework, anchorLine, sourceFramework, language, ...r }) => ({
     ...r,
     atMs: new Date(r.at).getTime(),
-    fw: frameworkKeyOf(framework ?? undefined, anchorLine, sourceFramework),
+    fw: frameworkKeyOf(framework ?? undefined, anchorLine, sourceFramework, language),
   }));
 }
