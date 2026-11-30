@@ -9634,3 +9634,11 @@ g.lbar-lead.is-off {
   min-width: 52px;
   color: var(--ink-faint);
 }
+
+/* A stat share route (app/[stat]) opens the stats page on one chart and marks
+   its card for a moment. */
+.stat-focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  transition: outline-color 0.6s ease;
+}

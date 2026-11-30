@@ -36,6 +36,7 @@ const num = (n: number) => n.toLocaleString("en-US");
 const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0);
 
 export function ToolchainView({
+  initialTab,
   frameworks,
   frameworksInfo,
   series,
@@ -51,6 +52,8 @@ export function ToolchainView({
   v0Dev = null,
   byFrameworkNet = null,
 }: {
+  /** the tab to open on — a share route about integrations opens there */
+  initialTab?: "time" | "integrations";
   frameworks: ToolchainFramework[];
   frameworksInfo: string;
   series: {
@@ -82,7 +85,9 @@ export function ToolchainView({
   byFrameworkNet?: { mainnet?: Record<string, FwDetail>; devnet?: Record<string, FwDetail> } | null;
 }) {
   const [pick, setPick] = useState<string | null>(null);
-  const [tab, setTab] = useState<"time" | "integrations">(series ? "time" : "integrations");
+  const [tab, setTab] = useState<"time" | "integrations">(
+    series && initialTab !== "integrations" ? "time" : "integrations",
+  );
   // narrowing needs the per-framework counts; without them the bar only lights
   const detail = pick && byFramework ? byFramework[pick] : null;
   const toggle = (fw: string) => setPick((p) => (p === fw ? null : fw));
