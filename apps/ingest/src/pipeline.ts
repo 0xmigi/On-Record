@@ -82,7 +82,16 @@ function enrichmentOf(event: EventRow): EventEnrichment {
 // Stage 1 — fingerprint (SPEC §3): pull ProgramData bytes, hash + TLSH + IDL.
 // ---------------------------------------------------------------------------
 
-export async function fingerprintStage(eventId: string): Promise<void> {
+/** Bytes for an event whose ProgramData no longer exists — a version rebuilt
+ *  from the archive's buffer writes (backfill-gap.ts). Everything after the
+ *  read is the same path a live capture takes. */
+export interface GivenBytecode {
+  bytecode: Buffer;
+  programDataBytes: number;
+  upgradeAuthority: string | null;
+}
+
+export async function fingerprintStage(eventId: string, given?: GivenBytecode): Promise<void> {
   const log = stageLogger("fingerprint");
   const start = Date.now();
   const event = await loadEvent(eventId);
@@ -142,7 +151,11 @@ export async function fingerprintStage(eventId: string): Promise<void> {
   let bytecode: Buffer;
   let programDataBytes: number;
   let upgradeAuthority: string | null = null;
-  if (address) {
+  if (given) {
+    bytecode = given.bytecode;
+    programDataBytes = given.programDataBytes;
+    upgradeAuthority = given.upgradeAuthority;
+  } else if (address) {
     const raw = await getAccountBytes(network, address);
     if (!raw) {
       enrichment.error = "programdata account not found (closed already?)";
