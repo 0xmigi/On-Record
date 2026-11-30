@@ -149,30 +149,59 @@ function steps(d: GuideData, siblingSquads: Squads | null): StepDef[] {
   const lastCommit = r.before?.commit ? r.before.commit.slice(0, 7) : null;
   const ms = p.multisig?.threshold ? p.multisig : null;
   const sq = ms ? { threshold: ms.threshold!, members: ms.members! } : siblingSquads;
+  // Not Rust/LLVM: cargo build-sbf can't rebuild it. Lean programs (named from
+  // evidence, framework "lean") and unnamed custom-toolchain ones get Lean
+  // Verify's route (leanclient.app/verify): its image runs the Lean build where
+  // the verifier expects cargo, and verify/ holds the stub Cargo files it looks
+  // for. The steps say "for a Lean program" where the language isn't known.
+  const lean = p.framework === "lean" || p.framework === "custom";
+  const knownLean = p.framework === "lean";
 
   // 1. the build: a Mac build can't match; a rebuild that differs says the build did
   const buildState: State = r.verified
     ? "done"
-    : machine === "mac" || r.rebuildDiffers
+    : (!lean && machine === "mac") || r.rebuildDiffers
       ? "blocked"
       : r.before
         ? "done"
         : "open";
   const machineName = machine === "mac" ? "Mac" : machine === "linux" ? "Linux" : "unknown machine";
-  const build: StepDef = {
-    title: "Build in the verifier's container",
-    state: buildState,
-    glyph: "cpu",
-    key: "built on",
-    need: "needs the verifier image",
-    value: r.before && !r.verified && buildState === "done" ? `${machineName.toLowerCase()} · ${lastCommit ?? "last version"} matched` : machineName.toLowerCase(),
-    how: [
-      "Requires Docker and solana-verify. Build from the commit that gets deployed.",
-      "Repos with several programs: add --library-name with this program's crate.",
-    ],
-    commands: ["cargo install solana-verify", "solana-verify build"],
-    when: "a rebuild in the container matches the bytes on chain",
-  };
+  const build: StepDef = lean
+    ? {
+        title: "Build in the Lean Verify image",
+        state: buildState,
+        glyph: "cpu",
+        key: "toolchain",
+        need: "needs the Lean Verify image",
+        value: r.before && !r.verified && buildState === "done" ? `${knownLean ? "Lean" : "not Rust"} · ${lastCommit ?? "last version"} matched` : knownLean ? "Lean" : "not Rust",
+        href: "https://leanclient.app/verify",
+        how: [
+          knownLean
+            ? "Written in Lean, so the verifier's own image can't rebuild it. Lean Verify's image runs the Lean build where the verifier expects cargo."
+            : "Built outside Rust, so the verifier's own image can't rebuild it. For a Lean program, Lean Verify's image runs the Lean build where the verifier expects cargo.",
+          "Requires Docker. The image tag is the Lean version in lean-toolchain; init writes verify/, check rebuilds and compares with the chain.",
+        ],
+        commands: [
+          `alias lean-verify='docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/build" ghcr.io/midtermdev/lean-verify:<lean version>'`,
+          `lean-verify init <program> 'lake build && lake exe lean-svm build <Module> <Module.entrypoint> -o "$OUT"'`,
+          `lean-verify check ${p.id}`,
+        ],
+        when: "lean-verify check matches the bytes on chain",
+      }
+    : {
+        title: "Build in the verifier's container",
+        state: buildState,
+        glyph: "cpu",
+        key: "built on",
+        need: "needs the verifier image",
+        value: r.before && !r.verified && buildState === "done" ? `${machineName.toLowerCase()} · ${lastCommit ?? "last version"} matched` : machineName.toLowerCase(),
+        how: [
+          "Requires Docker and solana-verify. Build from the commit that gets deployed.",
+          "Repos with several programs: add --library-name with this program's crate.",
+        ],
+        commands: ["cargo install solana-verify", "solana-verify build"],
+        when: "a rebuild in the container matches the bytes on chain",
+      };
 
   // 2. the deploy: redone whenever the build is; proven when the build was
   const deploy: StepDef = {
@@ -191,12 +220,12 @@ function steps(d: GuideData, siblingSquads: Squads | null): StepDef[] {
         ? ["Build written to a buffer, buffer handed to the vault, upgrade created in Squads (Developers, Programs, Upgrade) and approved."]
         : signer.kind === "program"
           ? ["The upgrade authority is controlled by a program; the upgrade goes through that program's own flow."]
-          : ["Deployed from target/deploy, signed by the upgrade authority."],
+          : [lean ? "Deployed from the build lean-verify check matched, signed by the upgrade authority." : "Deployed from target/deploy, signed by the upgrade authority."],
     commands:
       signer.kind === "wallet"
-        ? [`solana program deploy -um --program-id ${p.id} target/deploy/<program>.so`]
+        ? [`solana program deploy -um --program-id ${p.id} ${lean ? "<program>.so" : "target/deploy/<program>.so"}`]
         : [
-            "solana program write-buffer -um target/deploy/<program>.so",
+            `solana program write-buffer -um ${lean ? "<program>.so" : "target/deploy/<program>.so"}`,
             `solana program set-buffer-authority -um <buffer> --new-buffer-authority ${p.authority ?? "<vault>"}`,
           ],
     when: "the program on chain is exactly the container's build",
@@ -219,13 +248,19 @@ function steps(d: GuideData, siblingSquads: Squads | null): StepDef[] {
     href: !r.recipeRepoGone && src && p.sourcePublic !== false ? src : undefined,
     how: [
       "Pushed before the recipe is uploaded: OtterSec builds the moment it lands.",
-      "Cargo.lock committed at the root; declare_id! set to this program's address.",
+      lean
+        ? "verify/ committed with it: the verifier finds the program by its Cargo files."
+        : "Cargo.lock committed at the root; declare_id! set to this program's address.",
     ],
     commands: ["git push origin <commit>"],
     when: "OtterSec can fetch the commit the recipe names",
   };
 
-  // 4. the recipe, and OtterSec's rebuild that follows it
+  // 4. the recipe, and OtterSec's rebuild that follows it. Lean: the shape
+  // lean-amm's own recipe uses (its README), the image pinned by digest.
+  const leanArgs = lean
+    ? " --library-name <program> --workspace-path verify --base-image ghcr.io/midtermdev/lean-verify@<digest>"
+    : "";
   const recipe: StepDef = {
     title: signer.kind === "squads" ? "Propose the recipe" : "Upload the recipe",
     state: r.verified ? "done" : "blocked",
@@ -239,14 +274,16 @@ function steps(d: GuideData, siblingSquads: Squads | null): StepDef[] {
         : r.cur?.status === "verified-older-build" || r.reason === "the recipe is for an older version"
           ? "for an older version"
           : r.reason ?? "no match",
-    how:
+    how: [
       signer.kind === "squads"
-        ? ["Signed by the vault: exported as a transaction, imported in Squads (Transaction Builder, Import), approved and executed."]
-        : ["Run from the deployed commit, signed by the upgrade authority."],
+        ? "Signed by the vault: exported as a transaction, imported in Squads (Transaction Builder, Import), approved and executed."
+        : "Run from the deployed commit, signed by the upgrade authority.",
+      ...(lean ? ["The recipe names the Lean Verify image by its digest, which lean-verify check prints; OtterSec rebuilds in that image."] : []),
+    ],
     commands: [
       signer.kind === "squads"
-        ? `solana-verify export-pda-tx -um ${repo} --program-id ${p.id} --uploader ${p.authority ?? "<vault>"} --commit-hash <commit>`
-        : `solana-verify verify-from-repo -um --program-id ${p.id} ${repo} --commit-hash <commit>`,
+        ? `solana-verify export-pda-tx -um ${repo} --program-id ${p.id} --uploader ${p.authority ?? "<vault>"} --commit-hash <commit>${leanArgs}`
+        : `solana-verify verify-from-repo -um --program-id ${p.id} ${repo} --commit-hash <commit>${leanArgs}`,
     ],
     when: "OtterSec's rebuild of the recipe matches the chain",
   };
