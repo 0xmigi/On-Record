@@ -7,6 +7,8 @@ import {
   rpcUrl,
   diagnoseVerification,
   versionLabels,
+  buildImageOf,
+  type BuildImage,
   type VerificationFix,
   type VerificationReport,
   type VersionLabel,
@@ -34,6 +36,9 @@ export interface VerificationView {
     diagnosis: string;
     fixes: VerificationFix[];
     notes: string[];
+    /** Verified now: what the mark rests on. The recipe OtterSec matched, the
+     *  image it names, and whether its source is still public. */
+    build?: VerifiedBuild | null;
   } | null;
   versions: VersionLabels;
   /** The upgrade that broke a verification, while the live version is still
@@ -48,6 +53,39 @@ export interface VerificationView {
     /** what the "before" claim rests on; the page words it accordingly */
     evidence: "verified" | "reproduced";
   } | null;
+}
+
+export interface VerifiedBuild extends BuildImage {
+  repoUrl: string;
+  commit: string;
+  /** github.com answered the commit to an anonymous visitor. false = the repo
+   *  or commit is gone or private (GitHub can't tell those apart); null = not
+   *  on GitHub, or GitHub didn't answer */
+  sourcePublic: boolean | null;
+}
+
+/** owner/repo of a GitHub URL, tolerating /tree/<ref> and .git */
+function githubRepo(url: string): string | null {
+  const m = url.match(/^https?:\/\/(?:www\.)?github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?(?:[/?#]|$)/i);
+  return m ? `${m[1]}/${m[2]}` : null;
+}
+
+/** Anonymous, like any reader checking the claim: a token could see private code. */
+async function commitIsPublic(repoUrl: string, commit: string): Promise<boolean | null> {
+  const repo = githubRepo(repoUrl);
+  if (!repo || !/^[0-9a-f]{7,40}$/i.test(commit)) return null;
+  try {
+    const res = await fetch(`https://github.com/${repo}/tree/${commit}`, {
+      method: "HEAD",
+      redirect: "follow",
+      signal: AbortSignal.timeout(6000),
+      headers: { "user-agent": "on-record (+https://solanaprograms.dev)" },
+    });
+    if (res.status === 404) return false;
+    return res.ok ? true : null;
+  } catch {
+    return null;
+  }
 }
 
 /** OtterSec, GitHub and the chain all move slowly next to a page view. */
@@ -112,10 +150,26 @@ async function build(programId: string): Promise<VerificationView> {
 
   const p = report.program;
   const brk = p && versions[p.hash]?.state !== "verified" ? await openBreak(programId, "mainnet") : null;
+  // the recipe whose build OtterSec matched to these bytes
+  const matched =
+    p && report.status === "verified"
+      ? report.uploads.find((u) => u.record?.is_verified && u.record.executable_hash === p.hash) ?? null
+      : null;
+  const build: VerifiedBuild | null = matched
+    ? {
+        ...buildImageOf(matched.upload.args),
+        repoUrl: matched.record!.repo_url || matched.upload.gitUrl,
+        commit: matched.record!.commit || matched.upload.commit,
+        sourcePublic: await commitIsPublic(
+          matched.record!.repo_url || matched.upload.gitUrl,
+          matched.record!.commit || matched.upload.commit,
+        ),
+      }
+    : null;
   return {
     checkedAt: new Date().toISOString(),
     current: p
-      ? { hash: p.hash, status: report.status, diagnosis: report.diagnosis, fixes: report.fixes, notes: report.notes }
+      ? { hash: p.hash, status: report.status, diagnosis: report.diagnosis, fixes: report.fixes, notes: report.notes, build }
       : null,
     versions,
     broke: brk

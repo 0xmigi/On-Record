@@ -27,6 +27,7 @@ import { TIER_ORDER } from "@/lib/primitives";
 import { deriveLifecycle, botKind, BOT_LABEL } from "@/lib/lifecycle";
 import { ANCHOR_LINE, builtWith } from "@/lib/frameworks";
 import { EVIDENCE_LABEL } from "@/lib/languages";
+import type { VerifiedBuild } from "@/lib/api";
 import { BotExplainer } from "@/components/BotExplainer";
 import { SectionHeader } from "@/components/SectionHeader";
 import { SaveButton } from "@/components/SaveButton";
@@ -86,6 +87,22 @@ function sizeFillPct(bytes: number): number {
 // (22 Oct 2026). "Last 24h" only moves with the clock, so it carries the age
 // of the render (<RenderedAgo>) and a day-old count never reads as current.
 export const revalidate = 86400;
+
+/** The verified cell's tooltip, on what the mark rests on. */
+function buildTip(b: VerifiedBuild): string {
+  const repo = b.repoUrl.match(/github\.com\/([^/]+\/[^/#?]+)/)?.[1] ?? b.repoUrl;
+  const image =
+    b.kind === "default"
+      ? "It built in the verifier's standard image."
+      : b.kind === "official"
+        ? `It built in ${b.image}, an official image.`
+        : `It built in a custom image, ${b.image}: the verifier runs whatever that image calls a build, so the mark rests on the image too.${b.pinned ? "" : " It is named by a tag, which can be re-pointed to a different image later."}`;
+  const source =
+    b.sourcePublic === false
+      ? ` The source it built from, ${repo} @ ${b.commit.slice(0, 7)}, is no longer public: GitHub answers not found, which is how it answers both deleted and private repos.`
+      : "";
+  return image + source;
+}
 export async function generateStaticParams() {
   return [];
 }
@@ -349,6 +366,9 @@ export default async function ProgramDossierPage({
   // produce different bytes, so the machine that reproduced the program is the
   // kind it was built on. OtterSec rebuilds in a Linux Docker image.
   const otterMatched = verifiedNow;
+  // what the green mark rests on: the recipe's image and whether its source is
+  // still public (ingest verification-view.ts)
+  const vbuild = otterMatched ? vcur?.build ?? null : null;
   const rebuiltOn: "mac" | "linux" | null = rebuild
     ? rebuild.machine === "ubuntu-latest" ? "linux" : "mac"
     : otterMatched || handedOff ? "linux" : null;
@@ -420,7 +440,7 @@ export default async function ProgramDossierPage({
     {
       k: "verified",
       tip: otterMatched
-        ? `OtterSec rebuilt the published source and got exactly the deployed bytes. ${NOT_ENDORSED}`
+        ? `OtterSec rebuilt the published source and got exactly the deployed bytes.${vbuild ? ` ${buildTip(vbuild)}` : ""} ${NOT_ENDORSED}`
         : handedOff
           ? `OtterSec rebuilt ${handedOff.repoUrl?.match(/github\.com\/([^/]+\/[^/#?]+)/)?.[1] ?? handedOff.repoUrl ?? "the published source"}${handedOff.commit ? ` @ ${handedOff.commit.slice(0, 7)}` : ""} and got exactly the deployed bytes, signed by ${handedOff.signedBy ? truncateAddress(handedOff.signedBy) : "an earlier key"}. Upgrade rights have since moved to a key that hasn't signed it, so explorers show not verified. The record below shows where.`
         : rebuild
@@ -429,7 +449,15 @@ export default async function ProgramDossierPage({
             ? "OtterSec's verifier only covers mainnet."
             : (vcur?.diagnosis ?? "No verified build on record."),
       v: otterMatched ? (
-        <span className="vfy-yes">✓ OtterSec</span>
+        <>
+          <span className="vfy-yes">✓ OtterSec</span>
+          {/* only what's unusual: the source gone outranks the image */}
+          {vbuild?.sourcePublic === false ? (
+            <span className="ov-note vfy-flag">source gone</span>
+          ) : vbuild?.kind === "custom" ? (
+            <span className="ov-note vfy-flag">custom image</span>
+          ) : null}
+        </>
       ) : handedOff ? (
         <span className="vfy-no">✗ lost at handoff</span>
       ) : rebuild ? (

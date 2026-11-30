@@ -9243,6 +9243,10 @@ a.vguide-value:hover {
 .ov-note.size-band-heavy {
   color: var(--accent);
 }
+/* the verified cell: something the green mark rests on that a reader should know */
+.ov-note.vfy-flag {
+  color: var(--accent);
+}
 .ov-bar {
   margin-top: auto;
   height: 2px;

@@ -855,6 +855,21 @@ export interface ApiVersionVerification {
   reproduced?: { signedBy?: string; repoUrl?: string; commit?: string; verifiedAt?: string | null };
 }
 
+/** The image a verified build ran in (packages/core/src/verify/image.ts).
+ *  default = the verifier's own image for the Solana version · official =
+ *  named, but published by Solana Foundation / Ellipsis / OtterSec · custom =
+ *  anyone's image, which decides what "build" means inside it */
+export interface VerifiedBuild {
+  image: string | null;
+  kind: "default" | "official" | "custom";
+  /** by sha256 digest; a tag can be re-pointed to a different image later */
+  pinned: boolean;
+  repoUrl: string;
+  commit: string;
+  /** false = the repo or commit is gone or private now; null = couldn't tell */
+  sourcePublic: boolean | null;
+}
+
 export interface ApiVerification {
   checkedAt: string;
   current: {
@@ -863,6 +878,9 @@ export interface ApiVerification {
     diagnosis: string;
     fixes: { text: string; command?: string }[];
     notes: string[];
+    /** Verified now: the recipe OtterSec matched, the Docker image it names,
+     *  and whether its source is still public. Absent from older API deploys. */
+    build?: VerifiedBuild | null;
   } | null;
   versions: Record<string, ApiVersionVerification>;
   /** The upgrade that replaced a verified build, while the live version is
