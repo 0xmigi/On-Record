@@ -4,6 +4,7 @@ import { registerWebhookRoutes } from "./routes/webhook.js";
 import { registerPublicRoutes } from "./routes/public.js";
 import { registerAdminRoutes } from "./routes/admin.js";
 import { registerAlertRoutes } from "./routes/alerts.js";
+import { installHeavyGate, HEAVY_ROUTES } from "./gate.js";
 
 // Build the API with every route registered but not yet listening. Shared by
 // the standalone API entry (below) and the single-process live entry (live.ts),
@@ -28,6 +29,14 @@ export async function createApp(): Promise<FastifyInstance> {
     if (req.url.startsWith("/api") || req.url.startsWith("/rss")) {
       reply.header("access-control-allow-origin", "*");
     }
+  });
+
+  // a crawl of program and builder pages slows down instead of exhausting the
+  // heap (gate.ts says why)
+  installHeavyGate(app, HEAVY_ROUTES, {
+    max: Number(process.env.API_HEAVY_MAX ?? 8),
+    queue: Number(process.env.API_HEAVY_QUEUE ?? 200),
+    waitMs: Number(process.env.API_HEAVY_WAIT_MS ?? 8000),
   });
 
   registerWebhookRoutes(app);
