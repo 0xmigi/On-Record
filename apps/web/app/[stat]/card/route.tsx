@@ -289,38 +289,87 @@ function integrationsBody(f: ApiFunnel): Body {
   };
 }
 
-function sbpfBody(f: ApiFunnel): Body {
+/** half of a share window, for "first 15 days vs last 15 days" */
+const HALF: Record<string, string> = {
+  "24h": "12 hours",
+  "48h": "24 hours",
+  "7d": "3.5 days",
+  "30d": "15 days",
+  "90d": "45 days",
+  "1y": "6 months",
+};
+
+/** a share change in percentage points, written as the stats page writes it
+ *  ("↑ 9pp"); blank when it barely moved */
+function Change({ delta }: { delta: number | null }) {
+  if (delta == null) return <div style={{ display: "flex", width: 84 }} />;
+  const pts = Math.round(delta * 100);
+  const moved = Math.abs(pts) >= 2;
+  return (
+    <div
+      style={{
+        display: "flex",
+        width: 84,
+        justifyContent: "flex-end",
+        fontSize: 22,
+        color: OG.accent,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {moved ? `${pts > 0 ? "↑" : "↓"} ${Math.abs(pts)}pp` : ""}
+    </div>
+  );
+}
+
+function sbpfBody(f: ApiFunnel, window: string): Body {
   const rows = f.sbpfTrend ?? [];
   const versions = ["v3", "v2", "v1", "v0"];
   const read = rows.filter((t) => versions.includes(t.version)).reduce((a, t) => a + t.current, 0);
   if (!read) return null;
   const v0Upgrades = f.sbpfUpgrades?.v0 ?? 0;
+  const hasChange = rows.some((t) => t.delta != null);
+  const half = HALF[window];
   return {
-    sub: `${groupNum(read)} programs · first half → second half of the window`,
+    // the panel counts programs deployed or upgraded in the window that are
+    // still live (funnel.ts excludes closed ones)
+    sub: `${groupNum(read)} live programs${
+      hasChange ? ` · change: ${half ? `first ${half} vs last ${half}` : "first half vs second half"}` : ""
+    }`,
     chart: (
       <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-        <Meters>
+        <div style={{ display: "flex", flexDirection: "column", gap: 26 }}>
           {versions.map((v) => {
             const t = rows.find((r) => r.version === v);
             const n = t?.current ?? 0;
-            const trend =
-              t?.earlyShare != null && t.lateShare != null
-                ? `${Math.round(t.earlyShare * 100)}% → ${Math.round(t.lateShare * 100)}%`
-                : undefined;
             return (
-              <Meter
-                key={v}
-                label={v}
-                labelW={70}
-                frac={n / read}
-                value={`${pctLabel(n, read)} · ${groupNum(n)}`}
-                note={trend}
-                fill={SBPF_SHADE[v]}
-                valueW={300}
-              />
+              <Row key={v}>
+                <div style={{ display: "flex", width: 70, fontSize: 26, color: OG.ink }}>{v}</div>
+                <div style={{ display: "flex", flex: 1, height: 22, background: SHADE.track, borderRadius: 3 }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      width: `${(n / read) * 100}%`,
+                      height: "100%",
+                      background: SBPF_SHADE[v],
+                      borderRadius: 3,
+                    }}
+                  />
+                </div>
+                {/* the figures sit together, tight, at the right end */}
+                <div style={{ display: "flex", alignItems: "center", gap: 12, marginLeft: 8 }}>
+                  {/* change first, then the figures: the stats page's order */}
+                  {hasChange ? <Change delta={t?.delta ?? null} /> : null}
+                  <div style={{ display: "flex", width: 76, justifyContent: "flex-end", fontSize: 28, color: OG.ink }}>
+                    {n / read > 0 && n / read < 0.01 ? (Math.round((n / read) * 1000) / 10).toString() : Math.round((n / read) * 100)}%
+                  </div>
+                  <div style={{ display: "flex", width: 76, justifyContent: "flex-end", fontSize: 22, color: OG.inkFaint }}>
+                    {groupNum(n)}
+                  </div>
+                </div>
+              </Row>
             );
           })}
-        </Meters>
+        </div>
         {v0Upgrades > 0 ? <Foot label="upgraded, still on v0" value={groupNum(v0Upgrades)} /> : null}
       </div>
     ),
@@ -483,7 +532,7 @@ function clonesBody(f: ApiFunnel): Body {
   };
 }
 
-const BODY: Record<string, (f: ApiFunnel) => Body> = {
+const BODY: Record<string, (f: ApiFunnel, window: string) => Body> = {
   deploys: deploysBody,
   frameworks: frameworksBody,
   integrations: integrationsBody,
@@ -557,7 +606,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ stat: st
   ]);
   // long windows need an API that says where its counts start, like the page
   const usable = funnel && (!["90d", "1y", "all"].includes(view.window) || funnel.statsFrom) ? funnel : null;
-  const body = usable ? BODY[route.slug]!(usable) : null;
+  const body = usable ? BODY[route.slug]!(usable, view.window) : null;
 
   const img = new ImageResponse(<Card route={route} view={view} body={body} />, {
     width: W,
