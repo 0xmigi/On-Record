@@ -440,7 +440,7 @@ export default async function ProgramDossierPage({
     {
       k: "verified",
       tip: otterMatched
-        ? `OtterSec rebuilt the published source and got exactly the deployed bytes.${vbuild ? ` ${buildTip(vbuild)}` : ""} ${NOT_ENDORSED}`
+        ? `OtterSec rebuilt the ${vbuild?.sourcePublic === false ? "source published at the time" : "published source"} and got exactly the deployed bytes.${vbuild ? ` ${buildTip(vbuild)}` : ""} ${NOT_ENDORSED}`
         : handedOff
           ? `OtterSec rebuilt ${handedOff.repoUrl?.match(/github\.com\/([^/]+\/[^/#?]+)/)?.[1] ?? handedOff.repoUrl ?? "the published source"}${handedOff.commit ? ` @ ${handedOff.commit.slice(0, 7)}` : ""} and got exactly the deployed bytes, signed by ${handedOff.signedBy ? truncateAddress(handedOff.signedBy) : "an earlier key"}. Upgrade rights have since moved to a key that hasn't signed it, so explorers show not verified. The record below shows where.`
         : rebuild
@@ -451,11 +451,12 @@ export default async function ProgramDossierPage({
       v: otterMatched ? (
         <>
           <span className="vfy-yes">✓ OtterSec</span>
-          {/* only what's unusual: the source gone outranks the image */}
+          {/* only what's unusual: the source gone (a warning) outranks a custom
+              image (a fact: Lean programs can't verify any other way) */}
           {vbuild?.sourcePublic === false ? (
             <span className="ov-note vfy-flag">source gone</span>
           ) : vbuild?.kind === "custom" ? (
-            <span className="ov-note vfy-flag">custom image</span>
+            <span className="ov-note">custom image</span>
           ) : null}
         </>
       ) : handedOff ? (
