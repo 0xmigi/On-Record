@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
+import { STAT_ROUTES } from "@/lib/stat-routes";
 
 type Net = "all" | "mainnet" | "devnet";
 
@@ -20,12 +21,19 @@ export function NetworkToggle() {
   const rootRef = useRef<HTMLDivElement>(null);
 
   const onRadar = pathname === "/";
-  // active cluster: an explicit ?network= wins, else the persisted cookie
+  // a stat share route (solanaprograms.dev/sbpf, …) shows mainnet unless its
+  // URL says otherwise: its link preview can't see this setting, so the page
+  // doesn't follow it either (lib/stat-routes.ts)
+  const onShare = STAT_ROUTES.some((r) => pathname === `/${r.slug}`);
+  // active cluster: an explicit ?network= wins, else the page's own default
+  // (mainnet on a share route), else the persisted cookie
   const paramNet = search.get("network");
   const current: Net =
     paramNet === "devnet" || paramNet === "mainnet" || paramNet === "all"
       ? paramNet
-      : cookieNet ?? "all";
+      : onShare
+        ? "mainnet"
+        : cookieNet ?? "all";
 
   // read the persisted cluster after mount (document.cookie is client-only)
   useEffect(() => {
@@ -40,14 +48,15 @@ export function NetworkToggle() {
     setOpen(false);
   };
 
-  // Stay on the page: the radar and the stats page both follow the switch,
-  // and keep their own params (window, filters) across the change.
+  // Stay on the page: the radar, the stats page and its share routes follow
+  // the switch, and keep their own params (window, filters) across the change.
   const href = (net: Net): string => {
-    const stays = onRadar || pathname === "/funnel";
+    const stays = onRadar || pathname === "/funnel" || onShare;
     const params = new URLSearchParams(stays ? search : undefined);
     params.delete("network");
-    // "all" is the default, so it stays out of the URL
-    if (net !== "all") params.set("network", net);
+    // the page's default stays out of the URL: "all" everywhere, mainnet on a
+    // share route
+    if (net !== (onShare ? "mainnet" : "all")) params.set("network", net);
     const qs = params.toString();
     const base = stays ? pathname : "/";
     return qs ? `${base}?${qs}` : base;
