@@ -545,6 +545,21 @@ export class ApiUnavailableError extends Error {
  *  here would quietly undo the page's cache. */
 export const DOSSIER_REVALIDATE = 86400;
 
+/** A 404 means "not on record" only when the On Record API itself said so: its
+ *  404s are JSON with an `error` string. When the service isn't running,
+ *  Railway's edge answers 404 "Application not found" with
+ *  `x-railway-fallback: true`. On 28–30 Nov that turned an API outage into
+ *  "Not on record" pages with noindex, cached for a day and seen by Google. */
+async function isRecordNotFound(res: Response): Promise<boolean> {
+  if (res.status !== 404 || res.headers.get("x-railway-fallback")) return false;
+  try {
+    const body = (await res.clone().json()) as { error?: unknown } | null;
+    return typeof body?.error === "string";
+  } catch {
+    return false;
+  }
+}
+
 async function getJson<T>(path: string, revalidate = 30): Promise<T | null> {
   if (API_MISCONFIGURED) throw new ApiUnavailableError(path, "API_URL not configured");
   let res: Response;
@@ -557,7 +572,7 @@ async function getJson<T>(path: string, revalidate = 30): Promise<T | null> {
   } catch (err) {
     throw new ApiUnavailableError(path, err instanceof Error ? err.name : "network error");
   }
-  if (res.status === 404) return null; // the one honest "not on record"
+  if (await isRecordNotFound(res)) return null; // the one honest "not on record"
   if (!res.ok) throw new ApiUnavailableError(path, `HTTP ${res.status}`);
   try {
     return (await res.json()) as T;
@@ -921,7 +936,7 @@ export async function fetchDossierMarkdown(id: string): Promise<string | null> {
   } catch (err) {
     throw new ApiUnavailableError(path, err instanceof Error ? err.name : "network error");
   }
-  if (res.status === 404) return null;
+  if (await isRecordNotFound(res)) return null;
   if (!res.ok) throw new ApiUnavailableError(path, `HTTP ${res.status}`);
   return res.text();
 }

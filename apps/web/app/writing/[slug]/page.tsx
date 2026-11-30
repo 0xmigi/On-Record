@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { dayStamp } from "@/lib/format";
 import { Markdown } from "@/lib/markdown";
 import { TOPIC_TOOL, allArticles, getArticle } from "@/lib/writing";
+import { SITE_URL } from "@/lib/site";
 
 // One article from content/writing/. Static: every slug is known at build time.
 export const dynamicParams = false;
@@ -11,7 +12,7 @@ export function generateStaticParams() {
   return allArticles().map((a) => ({ slug: a.slug }));
 }
 
-const SITE = "https://on-record.azuolas.xyz";
+const SITE = SITE_URL;
 const AUTHOR = { name: "migi", url: "https://x.com/0xmigi" };
 
 type Params = Promise<{ slug: string }>;

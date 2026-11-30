@@ -1,4 +1,5 @@
 import { fetchDossierMarkdown } from "@/lib/api";
+import { SITE_URL } from "@/lib/site";
 
 /**
  * The dossier as markdown, for AI assistants and answer engines: the same
@@ -15,7 +16,7 @@ export async function generateStaticParams() {
   return [];
 }
 
-const SITE = "https://on-record.azuolas.xyz";
+const SITE = SITE_URL;
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

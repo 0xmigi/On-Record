@@ -7,6 +7,7 @@ import { BitField } from "@/components/about/BitField";
 import { Folds } from "@/components/about/Folds";
 import { StatReel } from "@/components/about/StatReel";
 import { Mark } from "@/components/Mark";
+import { SITE_HOST } from "@/lib/site";
 
 /**
  * The landing page. Its words are the Colosseum deck's and nothing is added,
@@ -468,7 +469,7 @@ export default function AboutPage() {
           <p className="about-url">
             <Link href="/">
               <Mark size={26} />
-              on-record.azuolas.xyz
+              {SITE_HOST}
             </Link>
           </p>
         </div>

@@ -10,6 +10,20 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/p/[id]/opengraph-image": ["./assets/og/*.ttf"],
   },
+  // One site for search engines: the old domain sends every page to the same
+  // path (query string and ?ref tag included) on solanaprograms.dev
+  // (lib/site.ts). /api stays on both, because the ingest service still calls
+  // /api/revalidate on the old domain.
+  async redirects() {
+    return [
+      {
+        source: "/:path((?!api/).*)",
+        has: [{ type: "host", value: "on-record.azuolas.xyz" }],
+        destination: "https://solanaprograms.dev/:path",
+        permanent: true,
+      },
+    ];
+  },
 };
 
 export default nextConfig;

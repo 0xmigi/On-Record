@@ -10,6 +10,7 @@ import { Mark } from "@/components/Mark";
 import { NavMenu } from "@/components/NavMenu";
 import { NetworkToggle } from "@/components/NetworkToggle";
 import { SearchBox } from "@/components/SearchBox";
+import { SITE_URL } from "@/lib/site";
 import "./globals.css";
 
 const plexSans = IBM_Plex_Sans({
@@ -26,7 +27,7 @@ const plexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://on-record.azuolas.xyz"),
+  metadataBase: new URL(SITE_URL),
   title: {
     default: "On Record — a Solana program radar",
     template: "%s — On Record",

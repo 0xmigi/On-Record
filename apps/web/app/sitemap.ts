@@ -1,8 +1,9 @@
 import type { MetadataRoute } from "next";
 import { fetchSitemap } from "@/lib/api";
 import { allArticles } from "@/lib/writing";
+import { SITE_URL } from "@/lib/site";
 
-const SITE = "https://on-record.azuolas.xyz";
+const SITE = SITE_URL;
 
 // rebuilt hourly; new programs reach search through this, not through crawling
 // the radar

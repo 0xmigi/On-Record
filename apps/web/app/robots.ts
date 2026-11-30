@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { SITE_URL } from "@/lib/site";
 
 /**
  * Crawlers used to walk every program page on a loop: about nine renders a
@@ -44,6 +45,6 @@ export default function robots(): MetadataRoute.Robots {
       { userAgent: [...SEARCH, ...ANSWER_ENGINES, ...LINK_PREVIEWS], allow: "/", disallow: closed },
       { userAgent: "*", disallow: ["/p/", ...closed] },
     ],
-    sitemap: "https://on-record.azuolas.xyz/sitemap.xml",
+    sitemap: `${SITE_URL}/sitemap.xml`,
   };
 }

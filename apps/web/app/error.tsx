@@ -7,10 +7,11 @@
 export default function Error({ reset }: { error: Error; reset: () => void }) {
   return (
     <div className="empty-state">
-      <p className="empty-title">The record is unreachable</p>
+      <p className="empty-title">On Record&apos;s backend is down</p>
       <p className="empty-body">
-        The backend didn&apos;t answer. The chain keeps its own record — nothing is
-        lost — but this page can&apos;t be drawn right now.
+        The server that holds On Record&apos;s data isn&apos;t answering, so this
+        page can&apos;t load right now. The problem is on the site&apos;s end, not
+        yours, and no data is lost. Check back in a few minutes.
       </p>
       <p className="empty-body">
         <button type="button" onClick={() => reset()}>

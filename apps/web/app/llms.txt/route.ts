@@ -1,3 +1,4 @@
+import { SITE_URL } from "@/lib/site";
 /**
  * /llms.txt — what On Record is and how to read it, for AI assistants
  * (llmstxt.org). Kept to what the site itself states; the methodology page is
@@ -5,7 +6,7 @@
  */
 export const dynamic = "force-static";
 
-const SITE = "https://on-record.azuolas.xyz";
+const SITE = SITE_URL;
 
 const BODY = `# On Record
 
