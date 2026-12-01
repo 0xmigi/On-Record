@@ -49,6 +49,8 @@ export async function ingestDeployHistory(
   network: Network,
   programId: string,
   programDataAddress: string,
+  /** cap on the bulk history read; unset = loader-history's own ceiling */
+  opts: { maxBulkCalls?: number } = {},
 ): Promise<{
   inserted: number;
   total: number;
@@ -56,7 +58,7 @@ export async function ingestDeployHistory(
   newestSignature: string | null;
   firstDeployAt: Date | null;
 }> {
-  const rec = await loaderRecord(network, programId);
+  const rec = await loaderRecord(network, programId, { maxBulkCalls: opts.maxBulkCalls });
   const history = await db
     .select()
     .from(schema.loaderTxns)

@@ -57,10 +57,12 @@ import {
  *  instruction mix moves slowly, and every surface renders the measurement time
  *  next to the counts, so an old sample is honest rather than wrong. */
 const FILL_STALE_MS = Number(process.env.USAGE_FILL_STALE_MS ?? 7 * 24 * 3_600_000);
-/** transactions decoded per measurement (~2 Helius Enhanced calls) */
+/** transactions decoded per measurement: 2 Parsed Events requests + the
+ *  signature pages, ~22 Helius credits */
 const FILL_PARSE = Number(process.env.USAGE_FILL_PARSE ?? 200);
-/** rolling ceiling on measurements per hour, across every program */
-const FILL_MAX_PER_HOUR = Number(process.env.USAGE_FILL_MAX_PER_HOUR ?? 40);
+/** rolling ceiling on measurements per hour, across every program. 10 is ≤~5k credits a day (was 40, ~21k: most
+ *  of Helius's free plan on one button). */
+const FILL_MAX_PER_HOUR = Number(process.env.USAGE_FILL_MAX_PER_HOUR ?? 10);
 
 /** how long a page waits on a cold verification check before rendering without it */
 const VERIFY_DEADLINE_MS = Number(process.env.VERIFY_DEADLINE_MS ?? 6_000);

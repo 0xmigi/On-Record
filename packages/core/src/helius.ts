@@ -3,6 +3,7 @@ import { env } from "./config.js";
 import type { Network } from "./types.js";
 import { MAX_TX_VERSION } from "./verify/chain.js";
 import { sbpfVersionOf } from "./profile.js";
+import { paceEvents, paceRpc } from "./rpc-pace.js";
 
 // ---------------------------------------------------------------------------
 // Thin Helius RPC client. Everything the pipeline reads from chain goes
@@ -42,6 +43,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export async function rpc<T>(network: Network, method: string, params: unknown[]): Promise<T> {
   let lastErr: unknown;
   for (let attempt = 1; attempt <= RPC_MAX_ATTEMPTS; attempt++) {
+    await paceRpc(); // shared with every other caller in the process (rpc-pace.ts)
     try {
       const res = await fetch(rpcUrl(network), {
         method: "POST",
@@ -103,6 +105,7 @@ export interface ParsedEventTx {
  *  parser could not read are dropped, so the caller's count stays honest. */
 export async function parseEvents(network: Network, signatures: string[]): Promise<ParsedEventTx[]> {
   if (network !== "mainnet") throw new Error(`parsed events: ${network} is not supported`);
+  await paceEvents();
   const res = await fetch(`https://mainnet.helius-rpc.com/v1/parsed-events/transactions?api-key=${env.HELIUS_API_KEY}`, {
     method: "POST",
     headers: { "content-type": "application/json" },

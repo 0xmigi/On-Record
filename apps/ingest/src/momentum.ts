@@ -1,7 +1,7 @@
 import { and, eq, gte, inArray, or, sql } from "drizzle-orm";
 import { db, schema, logger, getSignaturesForAddress, type Network } from "@onrecord/core";
 import { refreshInterest } from "./interest.js";
-import { computeFromSignatures, isStale, type ComputeSample } from "./compute.js";
+import { computeFromSignatures, isStale, COMPUTE_SAMPLE_N, type ComputeSample } from "./compute.js";
 
 // ---------------------------------------------------------------------------
 // Momentum sampler (methodology v0's "Momentum" signal, VISION §5a): per-hour
@@ -15,6 +15,14 @@ import { computeFromSignatures, isStale, type ComputeSample } from "./compute.js
 //
 // Cost model: ≤MOMENTUM_MAX_PROGRAMS programs/tick × usually 1 RPC call
 // (3-page cap ⇒ busy-bot counts are a floor, not a lie — the shape survives).
+// Ticks run every 3h (cron.ts) to fit Helius's free plan: buckets are still
+// hourly, because they come from each signature's block time, not the tick.
+//
+// Compute readings are NOT taken here by default. Each one is up to 100
+// getTransaction calls, and taking them on the tick was ~30k credits a day —
+// the single biggest Helius cost (measured 2026-11-09). They come from the
+// on-demand path (compute.ts, capped per hour) unless MOMENTUM_COMPUTE_PER_TICK
+// allows a few per tick.
 // ---------------------------------------------------------------------------
 
 const HOUR_MS = 3_600_000;
@@ -65,7 +73,9 @@ interface ActivityFacts {
 }
 
 export async function sampleMomentum(network: Network = "mainnet"): Promise<void> {
-  const maxPrograms = Number(process.env.MOMENTUM_MAX_PROGRAMS ?? 100);
+  // 200 per 3-hourly tick reaches ~1,600 programs a day — about what 100 per
+  // hourly tick reached — for ~2k signature-page credits a day
+  const maxPrograms = Number(process.env.MOMENTUM_MAX_PROGRAMS ?? 200);
   const windowStart = new Date(Date.now() - 7 * 86_400_000);
 
   // Two populations, least-recently-sampled first (never-sampled first):
@@ -110,6 +120,7 @@ export async function sampleMomentum(network: Network = "mainnet"): Promise<void
 
   let sampled = 0;
   let calls = 0;
+  let computeBudget = Number(process.env.MOMENTUM_COMPUTE_PER_TICK ?? 0);
   for (const s of subjects) {
     try {
       const facts = (s.facts ?? {}) as ActivityFacts;
@@ -171,12 +182,14 @@ export async function sampleMomentum(network: Network = "mainnet"): Promise<void
       // for. One implementation, shared with the on-demand path (compute.ts),
       // so the card and the dossier can never disagree.
       let compute = facts.compute;
-      if (fresh.length && isStale(compute)) {
+      if (computeBudget > 0 && fresh.length && isStale(compute)) {
+        computeBudget--;
         const reading = await computeFromSignatures(network, fresh.map((f) => f.signature), s.id);
-        if (reading) {
-          compute = reading;
-          calls += Math.min(fresh.length, 12);
-        }
+        // every signature read is billed, reading or not — this used to count
+        // 12 per successful reading against up to 100 calls actually made,
+        // which is how the tick's real cost hid from its own log line
+        calls += Math.min(fresh.length, COMPUTE_SAMPLE_N);
+        if (reading) compute = reading;
       }
 
       const now = Date.now();

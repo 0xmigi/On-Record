@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isHeliusUrl, paceRpc } from "../rpc-pace.js";
 
 // ---------------------------------------------------------------------------
 // Everything the doctor reads from chain: the program, its ProgramData, and
@@ -83,9 +84,25 @@ export function isAddress(s: string): boolean {
 
 export type Rpc = <T>(method: string, params: unknown[]) => Promise<T>;
 
+/** An endpoint's genesis hash never changes, but every diagnosis asked for it
+ *  (isMainnet): 55k Helius credits in the 9 Nov – 1 Dec 2026 cycle, 3% of the
+ *  bill. Kept per URL once an answer comes back; a failure is not kept. */
+const genesisByUrl = new Map<string, unknown>();
+
 export function rpcClient(url: string): Rpc {
+  // Helius traffic shares the process-wide pace with the pipeline's client;
+  // any other RPC (the public endpoint, a user's own) is left alone.
+  const pace = isHeliusUrl(url) ? paceRpc : null;
   return async <T>(method: string, params: unknown[]): Promise<T> => {
+    if (method === "getGenesisHash" && genesisByUrl.has(url)) return genesisByUrl.get(url) as T;
+    const result = await call<T>(method, params);
+    if (method === "getGenesisHash" && typeof result === "string") genesisByUrl.set(url, result);
+    return result;
+  };
+
+  async function call<T>(method: string, params: unknown[]): Promise<T> {
     for (let attempt = 0; ; attempt++) {
+      if (pace) await pace();
       let res: Response;
       try {
         res = await fetch(url, {
@@ -112,7 +129,7 @@ export function rpcClient(url: string): Rpc {
       if (json.error) throw new Error(`RPC ${method}: ${json.error.message ?? JSON.stringify(json.error)}`);
       return json.result as T;
     }
-  };
+  }
 }
 
 interface AccountInfo {
@@ -231,10 +248,7 @@ export interface Upload {
  *  OtterBuildParams (Anchor/borsh): discriminator 8 · address 32 · signer 32 ·
  *  version · git_url · commit (strings) · args (Vec<String>) · deployed_slot u64. */
 export async function readUploads(rpc: Rpc, programId: string): Promise<Upload[]> {
-  const accounts = await rpc<{ pubkey: string; account: AccountInfo }[]>("getProgramAccounts", [
-    OTTER_VERIFY_PROGRAM,
-    { encoding: "base64", filters: [{ memcmp: { offset: 8, bytes: programId } }] },
-  ]);
+  const accounts = await uploadAccounts(rpc, programId);
   const uploads: Upload[] = [];
   for (const { pubkey, account } of accounts) {
     const d = Buffer.from(account.data[0], "base64");
@@ -278,6 +292,32 @@ export async function readUploads(rpc: Rpc, programId: string): Promise<Upload[]
     uploads.push(upload);
   }
   return uploads;
+}
+
+type RawAccount = { pubkey: string; account: AccountInfo };
+
+/** The otter-verify accounts that name this program. Paginated
+ *  getProgramAccountsV2 first — 1 Helius credit a page against 10 for the
+ *  classic call, and the whole otter-verify program (~1,500 accounts) is one
+ *  page. RPCs without V2 (the public endpoint) answer with an error, and get
+ *  the classic call instead. */
+async function uploadAccounts(rpc: Rpc, programId: string): Promise<RawAccount[]> {
+  const config = { encoding: "base64", filters: [{ memcmp: { offset: 8, bytes: programId } }] };
+  let pages: RawAccount[] | null = [];
+  try {
+    let paginationKey: string | null = null;
+    do {
+      const page: { accounts?: RawAccount[]; paginationKey?: string | null } = await rpc(
+        "getProgramAccountsV2",
+        [OTTER_VERIFY_PROGRAM, { ...config, limit: 10_000, ...(paginationKey ? { paginationKey } : {}) }],
+      );
+      pages.push(...(page.accounts ?? []));
+      paginationKey = page.paginationKey ?? null;
+    } while (paginationKey);
+  } catch {
+    pages = null;
+  }
+  return pages ?? (await rpc<RawAccount[]>("getProgramAccounts", [OTTER_VERIFY_PROGRAM, config]));
 }
 
 export async function isMainnet(rpc: Rpc): Promise<boolean> {

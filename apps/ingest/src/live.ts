@@ -44,9 +44,11 @@ if (process.env.LIVE_POLL_ENABLED !== "0") {
   logger.info("onrecord live: poller disabled (LIVE_POLL_ENABLED=0)");
 }
 
-// Devnet lineage feed (ROADMAP §1) — opt-in via env. Hourly is plenty: a
-// devnet lineage only has to be on record before its mainnet debut, and the
-// census measured ~300 programs touched/day (≈60–90K credits/mo all-in).
+// Devnet lineage feed (ROADMAP §1) — opt-in via env. Every 3h is plenty: a
+// devnet lineage only has to be on record before its mainnet debut, and a
+// mainnet deploy probes devnet directly anyway (incubation.ts, counterpart.ts).
+// Each tick walks the devnet loader twice at ~80 V2 pages a walk, so hourly
+// was ~4k credits a day; 3-hourly is ~1.8k with the per-program reads.
 //
 // Its first tick waits until the boot burst is over. On 2026-10-22 every
 // restart ran the mainnet catch-up, the devnet tick and all the cron jobs'
@@ -56,7 +58,7 @@ if (process.env.LIVE_POLL_ENABLED !== "0") {
 if (process.env.DEVNET_POLL_ENABLED === "1") {
   startPolling({
     network: "devnet",
-    intervalMs: Number(process.env.DEVNET_POLL_INTERVAL_MS ?? 3_600_000),
+    intervalMs: Number(process.env.DEVNET_POLL_INTERVAL_MS ?? 3 * 3_600_000),
     firstRunDelayMs: Number(process.env.DEVNET_POLL_FIRST_DELAY_MS ?? 10 * 60_000),
     bootstrapHours: Number(process.env.DEVNET_POLL_BOOTSTRAP_HOURS ?? 2),
     max: Number(process.env.DEVNET_POLL_MAX ?? 400),

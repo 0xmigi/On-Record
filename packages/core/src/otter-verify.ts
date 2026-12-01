@@ -58,6 +58,24 @@ interface RpcAccount {
   account?: { data?: [string, string] };
 }
 
+/** getProgramAccounts over otter-verify, paginated V2: 1 credit a page instead
+ *  of 10 for the classic call, and the whole program (~1,500 accounts) fits in
+ *  one page. The fast path asks every 10 minutes, so this is ~1,300 credits a
+ *  day saved on its own. */
+async function otterAccounts(network: Network, config: Record<string, unknown>): Promise<RpcAccount[]> {
+  const out: RpcAccount[] = [];
+  let paginationKey: string | null = null;
+  do {
+    const page: { accounts?: RpcAccount[]; paginationKey?: string | null } = await rpc(network, "getProgramAccountsV2", [
+      OTTER_VERIFY_PROGRAM_ID,
+      { ...config, limit: 10_000, ...(paginationKey ? { paginationKey } : {}) },
+    ]);
+    out.push(...(page.accounts ?? []));
+    paginationKey = page.paginationKey ?? null;
+  } while (paginationKey);
+  return out;
+}
+
 const cache = new Map<Network, { value: Set<string>; at: number }>();
 
 /** Every program that has ever submitted a build for verification, in one call.
@@ -68,15 +86,12 @@ export async function fetchVerifyRequests(network: Network): Promise<Set<string>
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
 
   try {
-    const accounts = await rpc<RpcAccount[]>(network, "getProgramAccounts", [
-      OTTER_VERIFY_PROGRAM_ID,
-      {
-        encoding: "base64",
-        // just the program pubkey — the recipe strings would be ~10x the bytes
-        // for data we don't use here
-        dataSlice: { offset: PROGRAM_FIELD_OFFSET, length: 32 },
-      },
-    ]);
+    const accounts = await otterAccounts(network, {
+      encoding: "base64",
+      // just the program pubkey — the recipe strings would be ~10x the bytes
+      // for data we don't use here
+      dataSlice: { offset: PROGRAM_FIELD_OFFSET, length: 32 },
+    });
     const ids = new Set<string>();
     for (const a of accounts ?? []) {
       const raw = a.account?.data?.[0];
@@ -98,14 +113,11 @@ export async function fetchVerifyRequests(network: Network): Promise<Set<string>
  *  for the one-program case where fetching the whole set would be wasteful. */
 export async function hasVerifyRequest(network: Network, programId: string): Promise<boolean> {
   try {
-    const accounts = await rpc<RpcAccount[]>(network, "getProgramAccounts", [
-      OTTER_VERIFY_PROGRAM_ID,
-      {
-        encoding: "base64",
-        dataSlice: { offset: 0, length: 0 },
-        filters: [{ memcmp: { offset: PROGRAM_FIELD_OFFSET, bytes: programId } }],
-      },
-    ]);
+    const accounts = await otterAccounts(network, {
+      encoding: "base64",
+      dataSlice: { offset: 0, length: 0 },
+      filters: [{ memcmp: { offset: PROGRAM_FIELD_OFFSET, bytes: programId } }],
+    });
     return (accounts ?? []).length > 0;
   } catch (err) {
     logger.warn({ programId, err: String(err) }, "otter-verify point lookup failed");

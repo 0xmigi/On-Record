@@ -33,15 +33,18 @@ export function startCron(): void {
   // refresh band / bucket / nearest-relative as the corpus grows — a late
   // sibling deploy makes an earlier program's stored "nearest" go stale.
   every(6 * 3_600_000, "reclassify-refresh", () => reclassifyRecent("mainnet", 72));
-  // per-program hourly activity buckets — the Momentum signal (VISION §5a)
-  every(Number(process.env.MOMENTUM_INTERVAL_MS ?? 3_600_000), "momentum-sample", async () => {
+  // per-program hourly activity buckets — the Momentum signal (VISION §5a).
+  // Every 3h, not hourly: the buckets stay hourly (they come from signature
+  // block times), and it is ~3x fewer Helius credits (momentum.ts).
+  every(Number(process.env.MOMENTUM_INTERVAL_MS ?? 3 * 3_600_000), "momentum-sample", async () => {
     await sampleMomentum();
   });
   // upgrade-authority changes the poller can't see (SetAuthority doesn't move
   // the deploy slot it diffs): keeps the loader record, the subject's
-  // controller and the wallet alerts that match on it current. ~140
-  // getMultipleAccounts calls per mainnet pass.
-  every(Number(process.env.AUTHORITY_SWEEP_INTERVAL_MS ?? 3_600_000), "authority-sweep", async () => {
+  // controller and the wallet alerts that match on it current. ~80
+  // getMultipleAccounts calls per mainnet pass, so every 6h (~350 credits a
+  // day) rather than hourly: an authority change lands up to 6h late.
+  every(Number(process.env.AUTHORITY_SWEEP_INTERVAL_MS ?? 6 * 3_600_000), "authority-sweep", async () => {
     await sweepAuthority("mainnet");
   });
   // detect programs closed since deploy (rent reclaimed) — the churn tail

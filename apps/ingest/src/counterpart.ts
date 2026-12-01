@@ -245,7 +245,10 @@ export async function promoteToMainnet(programId: string): Promise<boolean> {
     // program, which put "upgraded ×25" in the header above a table showing one
     // deploy, and rendered a fabricated signature in the Receipt column.
     const { ingestDeployHistory } = await import("./timeline.js");
-    const history = await ingestDeployHistory("mainnet", programId, pd);
+    // Same cap as the live path (pipeline.ts LIVE_BULK_CALLS): uncapped, one
+    // busy mainnet ProgramData could cost up to ~20,000 credits from a single
+    // devnet deploy. Past the cap the walk is 'truncated' and counts are floors.
+    const history = await ingestDeployHistory("mainnet", programId, pd, { maxBulkCalls: 50 });
     if (!history.total) {
       log.warn({ programId }, "promote: no mainnet deploy history — leaving on devnet");
       return false;

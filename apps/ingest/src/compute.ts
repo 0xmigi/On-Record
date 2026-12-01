@@ -158,12 +158,16 @@ export interface ComputeSample {
 // depending purely on where the window landed — a 126x swing on one program.
 // A hundred is stable across the same windows.
 const SAMPLE_N = Number(process.env.COMPUTE_SAMPLE_N ?? 100);
+/** transactions one reading reads (and pays for), at most */
+export const COMPUTE_SAMPLE_N = SAMPLE_N;
 /** below this a call is doing bookkeeping, not work */
 const CHEAP_CU = 2_000;
 /** how stale a reading may get before it is taken again */
 export const MAX_AGE_H = Number(process.env.COMPUTE_MAX_AGE_H ?? 24);
 /** on-demand readings allowed per hour, process-wide */
-const ON_DEMAND_PER_HOUR = Number(process.env.COMPUTE_ON_DEMAND_PER_HOUR ?? 8);
+// 2 an hour is ≤~4.8k credits a day, the most the free plan's budget can give
+// this path (was 8: ≤~19k a day, more than half the plan on its own).
+const ON_DEMAND_PER_HOUR = Number(process.env.COMPUTE_ON_DEMAND_PER_HOUR ?? 2);
 
 let windowStart = Date.now();
 let spentThisHour = 0;

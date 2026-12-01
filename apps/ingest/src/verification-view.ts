@@ -113,15 +113,48 @@ export function getVerificationView(programId: string): Promise<VerificationView
   return run;
 }
 
-async function build(programId: string): Promise<VerificationView> {
-  const report = await diagnoseVerification(programId, {
-    rpcUrl: rpcUrl("mainnet"),
-    githubToken: env.GITHUB_TOKEN || undefined,
-  });
-  const live = versionLabels(report);
+// ---------------------------------------------------------------------------
+// The diagnosis is kept on the subject (facts.verificationReport), not just in
+// memory. A cold check is ~14 Helius credits, and crawlers render a different
+// program page almost every time: ~40 cold checks an hour on 9 Nov 2026, about
+// 14k credits a day, which a 15-minute in-memory cache could not touch.
+//
+// A stored diagnosis is reused while nothing it depends on has moved: the same
+// newest mainnet deploy/upgrade slot, the same number of verified stamps (the
+// verify sweeps stamp a gain the moment they see one), and younger than the
+// TTL. A fresh, unverified deploy is the one case that changes on its own (a
+// build can land minutes later), so it gets a short TTL instead.
+// ---------------------------------------------------------------------------
 
+const STORED_TTL_MS = Number(process.env.VERIFY_VIEW_TTL_MS ?? 24 * 3_600_000);
+const FRESH_TTL_MS = Number(process.env.VERIFY_VIEW_FRESH_TTL_MS ?? 30 * 60_000);
+/** "fresh" = deployed this recently and not verified yet */
+const FRESH_WINDOW_MS = 48 * 3_600_000;
+
+interface StoredReport {
+  key: string;
+  at: string;
+  report: VerificationReport;
+}
+
+function storedValid(stored: StoredReport | null | undefined, key: string): stored is StoredReport {
+  if (!stored || stored.key !== key || !stored.report) return false;
+  const age = Date.now() - Date.parse(stored.at);
+  const p = stored.report.program;
+  const fresh =
+    stored.report.status !== "verified" &&
+    p?.deployedAt != null &&
+    Date.now() - Date.parse(p.deployedAt) < FRESH_WINDOW_MS;
+  return age >= 0 && age < (fresh ? FRESH_TTL_MS : STORED_TTL_MS);
+}
+
+async function build(programId: string): Promise<VerificationView> {
   const rows = await db
-    .select({ hash: schema.events.sha256After, stamp: sql<Stamp | null>`${schema.events.enrichment}->'verification'` })
+    .select({
+      hash: schema.events.sha256After,
+      slot: schema.events.slot,
+      stamp: sql<Stamp | null>`${schema.events.enrichment}->'verification'`,
+    })
     .from(schema.events)
     .where(
       and(
@@ -130,6 +163,25 @@ async function build(programId: string): Promise<VerificationView> {
         isNotNull(schema.events.sha256After),
       ),
     );
+  const keyOf = (verifiedStamps: number) =>
+    `${rows.reduce((m, r) => Math.max(m, Number(r.slot)), 0)}:${verifiedStamps}`;
+  const stampsNow = rows.filter((r) => r.stamp?.verified).length;
+
+  const subject = await db
+    .select({ stored: sql<StoredReport | null>`${schema.subjects.facts}->'verificationReport'` })
+    .from(schema.subjects)
+    // by id alone: a program first seen on devnet keeps a devnet subject row
+    // even once it is live on mainnet, and its diagnosis belongs there too
+    .where(eq(schema.subjects.id, programId));
+  const stored = subject[0]?.stored;
+  const reuse = storedValid(stored, keyOf(stampsNow));
+  const report: VerificationReport = reuse
+    ? stored.report
+    : await diagnoseVerification(programId, {
+        rpcUrl: rpcUrl("mainnet"),
+        githubToken: env.GITHUB_TOKEN || undefined,
+      });
+  const live = versionLabels(report);
 
   // stamps fill in what OtterSec no longer holds; the live answer wins where
   // there is one, so the current version always reflects today
@@ -143,9 +195,27 @@ async function build(programId: string): Promise<VerificationView> {
 
   // keep every new match, on every event that carries those bytes
   const onRecord = new Set(rows.map((r) => r.hash));
+  let newStamps = 0;
   for (const [hash, label] of Object.entries(live)) {
     if (label.state !== "verified" || stamped.has(hash) || !onRecord.has(hash)) continue;
     await stampVerified(programId, "mainnet", hash, label, "page");
+    newStamps += rows.filter((r) => r.hash === hash && !r.stamp?.verified).length;
+  }
+
+  // keyed on the stamp count AFTER this build's own stamps, so writing them
+  // doesn't invalidate the diagnosis that produced them. Only a subject row
+  // already on record is written to — a page for something we never ingested
+  // just pays again next time.
+  // An unreadable diagnosis (OtterSec or the chain didn't answer) is never
+  // kept — the next view should try again, not serve the failure for a day.
+  if (!reuse && subject[0] && report.status !== "unreadable") {
+    const entry: StoredReport = { key: keyOf(stampsNow + newStamps), at: new Date().toISOString(), report };
+    await db
+      .update(schema.subjects)
+      .set({
+        facts: sql`coalesce(${schema.subjects.facts}, '{}'::jsonb) || ${JSON.stringify({ verificationReport: entry })}::jsonb`,
+      })
+      .where(eq(schema.subjects.id, programId));
   }
 
   const p = report.program;
