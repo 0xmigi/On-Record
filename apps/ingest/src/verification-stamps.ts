@@ -1,6 +1,7 @@
 import { and, desc, eq, isNull, lte, sql } from "drizzle-orm";
 import { db, schema, logger, type Network, type VerificationBreak } from "@onrecord/core";
 import { refreshDossier } from "./revalidate.js";
+import { sweepLanguage } from "./language.js";
 
 // ---------------------------------------------------------------------------
 // What On Record remembers about verification, per version.
@@ -116,6 +117,15 @@ export async function stampVerified(
     // break is recorded; it can't close that same break
     if (via !== "upgrade") await closeBreak(programId, network, Math.max(...stamped.map((r) => r.slot)), stamp.seenAt);
     refreshDossier(programId);
+    // a verified build is the evidence the language sweep reads (a Lean repo at
+    // the verified commit), so read it now instead of at the next 6-hourly
+    // sweep. Lean Token sat labelled "custom" for hours after it verified.
+    // A no-op for anything that isn't a custom-toolchain program.
+    if (stamp.repoUrl && stamp.commit) {
+      void sweepLanguage({ ids: [programId] }).catch((err) =>
+        logger.warn({ err, programId }, "language check after verification failed"),
+      );
+    }
   }
   return stamped.length;
 }
