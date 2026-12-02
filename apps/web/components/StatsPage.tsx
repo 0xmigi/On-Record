@@ -318,7 +318,7 @@ export async function StatsPage({
         <section className="stat-card stat-card-wide">
           <SectionHeader
             title="Deploys over time"
-            info={`New deploys and upgrades, stacked, per time bucket. Like the rest of the page, it shows the network picked in settings; on all networks, mainnet is solid and devnet hatched, on one scale. The time frames drive the whole page. Older buckets undercount — the loader only stores each program's last deploy slot. On 90d and longer: one bar per day or week, and on mainnet the bars before the record starts come from the Old Faithful archive, every deploy and upgrade instruction since ${ARCHIVE_FROM}.`}
+            info={`New deploys and upgrades, stacked, per time bucket. Like the rest of the page, it shows the network picked in settings; on all networks, mainnet is solid and devnet hatched, on one scale. The time frames drive the whole page. Older buckets undercount — the loader only stores each program's last deploy slot. On 90d and longer: one bar per day or week, and on mainnet the bars before the record starts come from the Old Faithful and Blockzilla archives, every upgradeable-loader deploy and upgrade they record since ${ARCHIVE_FROM}.`}
           />
           <FlowChart
             volume={funnel.volume}
@@ -336,7 +336,7 @@ export async function StatsPage({
               // counts actually start, so a 1y figure is never read as a year
               since: funnel.statsClipped ? funnel.statsFrom : null,
               sinceTip: `On Record's ${network === "all" ? "mainnet" : network} record starts ${funnel.statsFrom ? dayLabel(funnel.statsFrom) : ""}. These counts and every panel below the chart start there.${
-                funnel.archiveVolume?.length ? " The chart before it is the Old Faithful archive." : ""
+                funnel.archiveVolume?.length ? " The chart before it is the Old Faithful and Blockzilla archives." : ""
               }`,
             }}
           />
@@ -359,7 +359,7 @@ export async function StatsPage({
                   ? undefined
                   : `${t.delta > 0 ? "↑" : "↓"} ${Math.abs(sharePp(t.delta))}pp over the window`,
             }))}
-            frameworksInfo="Framework of each new program, as a share of the programs first deployed in each period that are still live. Before the record starts the counts come from the Old Faithful archive (mainnet only), counted the same way; it does not split out Anchor v2 or Quasar. Before Pinocchio's first release (28 Jul 2024), programs built the way Pinocchio builds look were C programs and the like, so they show as c-style. Click a band to narrow the section to it."
+            frameworksInfo="Framework of each new program, as a share of the programs first deployed in each period that are still live. Before the record starts the counts come from the Old Faithful and Blockzilla archives (mainnet only), counted the same way; they do not split out Anchor v2 or Quasar. Before Pinocchio's first release (28 Jul 2024), programs built the way Pinocchio builds look were C programs and the like, so they show as c-style. Click a band to narrow the section to it."
             series={
               (funnel.frameworkSeries?.points.length ?? 0) >= 2
                 ? {

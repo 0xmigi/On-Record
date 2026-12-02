@@ -544,7 +544,7 @@ export const loaderTxns = pgTable(
 
 // ---------------------------------------------------------------------------
 // history_programs — the archive index (drizzle/0015). One row per program the
-// Old Faithful backfill holds a loader history for, so search can find programs
+// archive backfill holds a loader history for, so search can find programs
 // On Record never saw live. The history itself lives in R2 (history.ts).
 // ---------------------------------------------------------------------------
 export const historyPrograms = pgTable("history_programs", {

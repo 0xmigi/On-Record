@@ -102,7 +102,7 @@ function ArchivedResults({ items }: { items: ApiArchivedProgram[] }) {
   return (
     <section className="archive-results">
       <p className="saved-hint">
-        {items.length} from the archive · never seen live, read from the Old Faithful record since {ARCHIVE_FROM}
+        {items.length} from the archive · never seen live, read from the Old Faithful and Blockzilla archives since {ARCHIVE_FROM}
       </p>
       <ol className="radar-list">
         {items.map((p) => (

@@ -698,7 +698,7 @@ export interface ApiFunnel {
   statsFrom?: string;
   /** true when statsFrom is the record start rather than the window start */
   statsClipped?: boolean;
-  /** mainnet days before the record starts, from the Old Faithful archive
+  /** mainnet days before the record starts, from the archive
    *  (every deploy and upgrade instruction). Only on day-bucket windows. */
   archiveVolume?: { t: number; count: number; deploys: number; upgrades: number }[];
   /** the archive's full span (UTC days, inclusive) when archiveVolume is sent */

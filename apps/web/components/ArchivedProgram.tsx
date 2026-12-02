@@ -90,7 +90,7 @@ export function ArchivedProgram({ program, trail }: { program: ApiArchiveDetail;
 
       <SectionHeader
         title="Deploys and upgrades"
-        info={`Every loader event on this program id from ${ARCHIVE_FROM} to ${ARCHIVE_TO}, read from the Old Faithful archive, each with the transaction that proves it. On Record never saw this program live, so nothing after that range is on record.`}
+        info={`Every loader event the Old Faithful and Blockzilla archives record on this program id from ${ARCHIVE_FROM} to ${ARCHIVE_TO}, each with the transaction that proves it. On Record never saw this program live, so nothing after that range is on record.`}
       />
       <RecordTable events={program.events} trail={trail} />
     </>

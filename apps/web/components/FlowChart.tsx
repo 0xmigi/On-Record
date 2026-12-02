@@ -104,7 +104,7 @@ export function FlowChart({
   recordStartsAt?: string | null;
   /** ISO — devnet's own record start; devnet bars before it are left blank */
   devnetStartsAt?: string | null;
-  /** daily points from the Old Faithful archive, before the record starts */
+  /** daily points from the archive (Old Faithful, Blockzilla), before the record starts */
   archiveVolume?: VolumePoint[];
   windowSecs: number;
   /** the window's totals, drawn as the chart's legend and series switch */

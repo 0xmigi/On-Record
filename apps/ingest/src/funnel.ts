@@ -746,8 +746,8 @@ export async function computeWindowFunnel(
     devnet: volRows.filter((r) => r.network === "devnet").map(toPoint),
   };
 
-  // Mainnet days before the record starts, from the Old Faithful archive: every
-  // deploy and upgrade instruction the loaders executed, 2022-03-25 to the end
+  // Mainnet days before the record starts, from the archive: every
+  // deploy and upgrade instruction the loaders executed, 2021-01-19 to the end
   // of its range. Counted the same way as the live events (one per instruction),
   // though the archive also sees programs deployed and closed between polls.
   // Only days strictly before the record-start day, so no day mixes the two.

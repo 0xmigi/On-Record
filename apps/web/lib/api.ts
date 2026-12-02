@@ -382,7 +382,7 @@ export interface ApiFunnel {
   // predating 90d/1y/all, which those windows must not be read from.
   statsFrom?: string;
   statsClipped?: boolean;
-  // mainnet days before the record starts, from the Old Faithful archive
+  // mainnet days before the record starts, from the archive
   archiveVolume?: { t: number; count: number; deploys: number; upgrades: number }[];
   archiveCoverage?: { from: string; to: string } | null;
   // per-vector aggregates across the window's new deploys
@@ -677,13 +677,14 @@ export interface ApiSearchResult {
   archived?: ApiArchivedProgram[];
 }
 
-/** The span the Old Faithful backfill covers on mainnet (epochs 293–1056) —
- *  the one place the UI states it. */
-export const ARCHIVE_FROM = "25 Mar 2022";
+/** The span the archive's records cover on mainnet — the one place the UI
+ *  states it. Epochs 293–1056 are read from Old Faithful, 0–292 from Blockzilla;
+ *  the upgradeable loader's first recorded deploy there is 19 Jan 2021. */
+export const ARCHIVE_FROM = "19 Jan 2021";
 export const ARCHIVE_TO = "13 Oct 2026";
 
 /** A program known only from the archive: deployed, upgraded or closed inside
- *  the Old Faithful backfill's range (ARCHIVE_FROM), never seen by the live poller. */
+ *  the archive's range (ARCHIVE_FROM), never seen by the live poller. */
 export interface ApiArchivedProgram {
   id: string;
   name: string | null;

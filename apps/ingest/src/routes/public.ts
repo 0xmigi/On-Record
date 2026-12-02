@@ -767,7 +767,7 @@ export function registerPublicRoutes(app: FastifyInstance): void {
   });
 
   // --- a program known only from the archive --------------------------------
-  // Deployed or closed since 2022-03-25 and never seen live (archive.ts). One
+  // Deployed or closed since 2021-01-19 and never seen live (archive.ts). One
   // index row plus one R2 read; 404 when the archive holds nothing for it.
   app.get<{ Params: { id: string } }>("/api/archive/:id", async (req, reply) => {
     if (!looksLikeProgramId(req.params.id)) return reply.code(400).send({ error: "not an address" });
