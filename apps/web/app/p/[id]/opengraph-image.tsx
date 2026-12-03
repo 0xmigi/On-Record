@@ -130,7 +130,7 @@ export default async function OgImage({ params }: { params: Promise<{ id: string
 
   // deploy / upgrade moment, full UTC — a fixed point in time, never stale
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const stampIso =
+  const stampIso = program.launchUndated ? null :
     (program.deployType === "upgrade" ? program.lastEventAt : null) ??
     program.deployedAt ??
     program.firstDeployAt ??

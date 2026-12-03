@@ -80,7 +80,7 @@ export function NavMenu() {
             {l.label}
           </Link>
         ))}
-        <p className="navmenu-motto">Every deploy and upgrade on Solana mainnet.</p>
+        <p className="navmenu-motto">Deploys and upgrades on Solana mainnet.</p>
       </div>
     </div>
   );

@@ -118,7 +118,7 @@ export function ProgramRow({
   // the latter. On a program we caught mid-life the two are far apart (GLAM
   // Protocol: "deployed 12d ago" on the card, "25 Aug 2025" on its page), and
   // the card was the one making the program look new.
-  const deployedAt = program.firstDeployAt ?? program.deployedAt;
+  const deployedAt = program.launchUndated ? null : (program.firstDeployAt ?? program.deployedAt);
   const deployedTitle =
     program.firstDeployAt && program.firstDeployAt !== program.deployedAt
       ? `First deployed on chain ${program.firstDeployAt.slice(0, 10)} (ProgramData history). First seen by the radar ${program.deployedAt?.slice(0, 10) ?? "unknown"}.`
@@ -185,7 +185,9 @@ export function ProgramRow({
           <span className="radar-when" title={deployedTitle}>
             {leadsWithUpgrade
               ? `upgraded ${relativeTime(program.lastEventAt)}`
-              : `deployed ${relativeTime(deployedAt)}`}
+              : program.launchUndated
+                ? "launch date not recorded"
+                : `deployed ${relativeTime(deployedAt)}`}
           </span>
           {upgradeTimes ? (
             <span className="cluster-note" title="Times this program has been re-deployed">
@@ -194,7 +196,7 @@ export function ProgramRow({
           ) : null}
           {leadsWithUpgrade ? (
             <span className="cluster-note" title={deployedTitle}>
-              deployed {relativeTime(deployedAt)}
+              {program.launchUndated ? "launch date not recorded" : `deployed ${relativeTime(deployedAt)}`}
             </span>
           ) : null}
           {program.hasSecurityTxt ? (

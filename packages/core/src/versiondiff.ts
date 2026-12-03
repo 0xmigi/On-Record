@@ -1,6 +1,6 @@
 import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { db, schema } from "./db/client.js";
-import { loadHistory } from "./history.js";
+import { historyCovers, loadHistory } from "./history.js";
 
 /**
  * What changed between two versions of a program.
@@ -142,10 +142,7 @@ export async function loadSnapshots(programId: string): Promise<Snapshot[]> {
   // carry an extend's slot or a neighbouring version's bytes (59 of 36,150
   // checked did). Live rows supply only what lies outside the range.
   const covered = (slot: bigint, network: string) =>
-    history !== null &&
-    network === "mainnet" &&
-    slot >= BigInt(history.coverage.first_slot) &&
-    slot <= BigInt(history.coverage.last_slot);
+    history !== null && network === "mainnet" && historyCovers(history, slot);
 
   // One name source for the whole changelog. Rebuilt versions have no IDL, so
   // when they are in it every version is compared on the names recovered from

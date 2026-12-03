@@ -851,6 +851,11 @@ export default async function ProgramDossierPage({
         title="Deploys and upgrades"
         info="Every loader event on this program id, each with the transaction that proves it. The same id can be deployed on both clusters; each keeps its own history."
       />
+      {program.legacyLaunch?.codeMatches === false ? (
+        <p className="ov-none cell-dim">
+          The code on chain now is not the code it launched with, and the archive holds no deploy or upgrade that replaced it.
+        </p>
+      ) : null}
       <ClusterSwitch
         initial={mainnetTimeline.length || !devnetTimeline.length ? "mainnet" : "devnet"}
         mainnet={
@@ -1135,8 +1140,9 @@ export default async function ProgramDossierPage({
               this really". The tooltip carries the full context; the header
               stays to a bare date. Falls back to first-seen when unknown. */}
           {(() => {
-            const first = program.firstDeployAt ?? program.deployedAt;
-            if (!first && !program.deployer) return null;
+            const undated = !!program.legacyLaunch && !program.legacyLaunch.at;
+            const first = undated ? null : (program.firstDeployAt ?? program.deployedAt);
+            if (!first && !undated && !program.deployer) return null;
             const cluster = program.network === "devnet" ? "devnet" : "mainnet";
             const verb = program.firstDeployAt != null ? "First deployed on" : "First seen on";
             return (
@@ -1145,6 +1151,10 @@ export default async function ProgramDossierPage({
                   <span className="dossier-deployed-when" title={`${verb} ${cluster} · ${relativeTime(first)}`}>
                     <CalendarIcon />
                     <span className="dossier-deployed-date">{dayStamp(first)}</span>
+                  </span>
+                ) : undated ? (
+                  <span className="dossier-deployed-when" title="Solana holds no date for the block it launched in">
+                    <span className="dossier-deployed-date">launch date not recorded</span>
                   </span>
                 ) : null}
                 {/* the wallet that paid for the first deploy: one click to

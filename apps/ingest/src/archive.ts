@@ -1,12 +1,12 @@
-import { and, desc, eq, notExists, or, sql } from "drizzle-orm";
+import { and, eq, notExists, or, sql } from "drizzle-orm";
 import { db, loadHistory, schema } from "@onrecord/core";
 import { historyEvents } from "./history-events.js";
 import { serializeEvent } from "./serialize.js";
 
 // ---------------------------------------------------------------------------
-// Programs known only from the archive — deployed, upgraded or closed since
-// 2021-01-19 but never seen live, so no `subjects` row. Most were closed again
-// (54,248 of 76,923 in the index). Search reads the small index table; a page
+// Programs known only from the archive — deployed, upgraded or closed on mainnet
+// (older-loader programs included) but never seen live, so no `subjects` row. Most were closed again
+// (54,248 of 77,380 in the index). Search reads the small index table; a page
 // reads the program's history from R2. Neither scans anything else.
 // ---------------------------------------------------------------------------
 
@@ -22,13 +22,16 @@ export type ApiArchivedProgram = {
   deployer: string | null;
 };
 
+const PINOCCHIO_FROM = new Date("2024-07-28T00:00:00Z");
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
 function serialize(r: typeof schema.historyPrograms.$inferSelect): ApiArchivedProgram {
   return {
     id: r.programId,
     name: r.name,
-    framework: r.framework,
+    // before Pinocchio's first release its marker (C-style calls, no Rust SDK)
+    // means C programs and the like, as in the stats (funnel.ts)
+    framework: r.framework === "pinocchio" && !(r.lastChangeAt && r.lastChangeAt >= PINOCCHIO_FROM) ? "c-style" : r.framework,
     firstDeployAt: iso(r.firstDeployAt),
     lastChangeAt: iso(r.lastChangeAt),
     versions: r.versions,
@@ -59,7 +62,8 @@ export async function searchArchive(raw: string, limit: number): Promise<ApiArch
         )!,
       ),
     )
-    .orderBy(desc(schema.historyPrograms.lastChangeAt))
+    // programs with no date on chain sort last, not first
+    .orderBy(sql`${schema.historyPrograms.lastChangeAt} desc nulls last`)
     .limit(limit);
   return rows.map(serialize);
 }
@@ -76,6 +80,8 @@ export async function archiveDetail(id: string) {
   return {
     ...serialize(row),
     programDataAddress: history.programdata,
+    legacyLoader: history.legacy_loader ?? null,
+    chainCheck: history.chain_check ?? null,
     authority: row.authority,
     sizeBytes: latest?.size ?? null,
     sha256: latest?.sha256 ?? null,

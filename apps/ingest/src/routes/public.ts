@@ -25,6 +25,8 @@ import {
   type ApiRawEvent,
   type Network,
   type NoveltyBand,
+  LEGACY_LAUNCHES,
+  launchAt,
 } from "@onrecord/core";
 import {
   serializeEvent,
@@ -156,7 +158,7 @@ async function nearestMetaFor(rows: { facts: unknown }[]): Promise<Map<string, N
       {
         name: r.name,
         isReference: Boolean(r.entityKey) || r.verified,
-        deployedAt: (r.firstDeployAt ?? r.firstSeenAt)?.toISOString() ?? null,
+        deployedAt: LEGACY_LAUNCHES[r.id] ? LEGACY_LAUNCHES[r.id]!.at : ((r.firstDeployAt ?? r.firstSeenAt)?.toISOString() ?? null),
         sizeBytes: r.sizeBytes,
         crate: r.crate,
         closedAt: r.closedAt,
@@ -206,7 +208,7 @@ async function resolveSourceKin(row: {
         crate: row.crate!,
         sharedFiles: sharedPathCount(mine, theirs),
         overlap: pathOverlap(mine, theirs),
-        deployedAt: (c.firstDeployAt ?? c.firstSeenAt)?.toISOString() ?? null,
+        deployedAt: launchAt(c.id, row.network, (c.firstDeployAt ?? c.firstSeenAt)?.toISOString() ?? null),
         closedAt: c.closedAt,
       };
     })
@@ -572,6 +574,13 @@ export function registerPublicRoutes(app: FastifyInstance): void {
         }),
         ...handoffEvents,
       ].sort((a, b) => b.slot - a.slot),
+      // an older loader's launch is the real first deploy, dated or not
+      ...(timeline.history?.legacy_loader
+        ? {
+            firstDeployAt: timeline.history.first_deploy?.at ?? null,
+            legacyLaunch: { at: timeline.history.first_deploy?.at ?? null, loader: timeline.history.legacy_loader, codeMatches: timeline.history.chain_check?.matches ?? null },
+          }
+        : {}),
       deployer: genesis?.fee_payer ?? historyDeployer,
     };
   });
@@ -767,7 +776,7 @@ export function registerPublicRoutes(app: FastifyInstance): void {
   });
 
   // --- a program known only from the archive --------------------------------
-  // Deployed or closed since 2021-01-19 and never seen live (archive.ts). One
+  // In the archive and never seen live (archive.ts). One
   // index row plus one R2 read; 404 when the archive holds nothing for it.
   app.get<{ Params: { id: string } }>("/api/archive/:id", async (req, reply) => {
     if (!looksLikeProgramId(req.params.id)) return reply.code(400).send({ error: "not an address" });

@@ -426,7 +426,7 @@ export function Lineage({
     .slice(0, MAX_ROWS);
 
   const kinTotal = all.filter((r) => strength(r) > 0).length;
-  const selfAt = program.firstDeployAt ?? program.deployedAt;
+  const selfAt = program.launchUndated ? null : (program.firstDeployAt ?? program.deployedAt);
   const otherNetwork: "mainnet" | "devnet" =
     program.counterpart?.network ?? (program.network === "mainnet" ? "devnet" : "mainnet");
 

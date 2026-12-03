@@ -69,7 +69,15 @@ export type HistoryLoaderRow = {
 
 export type ProgramHistory = {
   program: string;
-  programdata: string;
+  /** null for the two older loaders, which keep the code in the program account */
+  programdata: string | null;
+  /** set when every version came from an older loader (BPFLoader1…/BPFLoader2…):
+   *  sealed by Finalize, with no upgrade authority, no upgrade and no close */
+  legacy_loader?: "v1" | "v2";
+  /** older-loader programs only: the account's owner when it was last read
+   *  (null = no such account), whether its code was byte-identical to the last
+   *  version here, and the day of that read */
+  chain_check?: { at: string; owner: string | null; matches: boolean | null };
   coverage: { first_slot: number; last_slot: number; source: string };
   deployed_in_range: boolean;
   first_deploy: { slot: number; at: string | null; signature: string; authority: string | null } | null;
@@ -77,6 +85,16 @@ export type ProgramHistory = {
   versions: HistoryVersion[];
   loader: HistoryLoaderRow[];
 };
+
+/** Whether the history's own record replaces live rows at this slot. For an
+ *  older-loader program it ends at its last Finalize: whatever came later (SPL
+ *  Token's code was swapped at an epoch boundary) is not in the loader record,
+ *  so the live rows stay. */
+export function historyCovers(h: ProgramHistory, slot: bigint | number): boolean {
+  const s = Number(slot);
+  const last = h.legacy_loader ? Math.max(...h.loader.map((l) => l.slot)) : h.coverage.last_slot;
+  return s >= h.coverage.first_slot && s <= last;
+}
 
 type Shard = Record<string, ProgramHistory>;
 

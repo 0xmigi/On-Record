@@ -17,6 +17,8 @@ import {
   type SecurityTxt,
   type SourceFrameworkFact,
   type LanguageFact,
+  LEGACY_LAUNCHES,
+  launchAt,
 } from "@onrecord/core";
 import { readBuildClues } from "./buildclues.js";
 
@@ -181,7 +183,8 @@ export function serializeProgram(
     closedAt: facts.closedAt ?? null,
     closed: Boolean(facts.closedAt),
     deployType: (row.deployType as "deploy" | "upgrade") ?? "deploy",
-    firstDeployAt: row.firstDeployAt?.toISOString() ?? null,
+    firstDeployAt: launchAt(row.id, row.network, row.firstDeployAt?.toISOString() ?? null),
+    launchUndated: row.network === "mainnet" && LEGACY_LAUNCHES[row.id]?.at === null,
     upgradeCount: facts.upgradeCount ?? 0,
     upgradeCountTruncated: facts.upgradeCountTruncated ?? false,
     funderAddress: facts.funderAddress ?? null,

@@ -1,4 +1,4 @@
-import { loadHistory, schema, type ProgramHistory } from "@onrecord/core";
+import { historyCovers, loadHistory, schema, type ProgramHistory } from "@onrecord/core";
 
 // ---------------------------------------------------------------------------
 // The record table from the backfilled history.
@@ -19,6 +19,8 @@ const TIMELINE_KINDS: Record<string, string> = {
   set_authority: "set_authority",
   set_authority_checked: "set_authority",
   close: "close",
+  // the older loaders' deploy: seals the account, after which it can't change
+  finalize: "deploy",
 };
 
 export function historyEvents(history: ProgramHistory): EventRow[] {
@@ -32,11 +34,14 @@ export function historyEvents(history: ProgramHistory): EventRow[] {
     // system, authority]; upgrade [programdata, program, buffer, spill, rent,
     // clock, authority]; set_authority [account, current, new?]; close
     // [account, recipient, authority, program]
+    // finalize [account, rent]: no authority on either side
     const before =
       type === "deploy" ? null : type === "upgrade" ? (a[6] ?? null) : (a[1] ?? null);
     const after =
       type === "deploy"
-        ? (a[7] ?? null)
+        ? l.kind === "finalize"
+          ? null
+          : (a[7] ?? null)
         : type === "upgrade"
           ? (a[6] ?? null)
           : type === "set_authority"
@@ -73,8 +78,7 @@ export async function timelineWithHistory(
 ): Promise<{ events: EventRow[]; history: ProgramHistory | null }> {
   const history = await loadHistory(programId);
   if (!history) return { events: live, history: null };
-  const { first_slot, last_slot } = history.coverage;
-  const kept = live.filter((e) => e.network !== "mainnet" || e.slot < first_slot || e.slot > last_slot);
+  const kept = live.filter((e) => e.network !== "mainnet" || !historyCovers(history, e.slot));
   const merged = [...kept, ...historyEvents(history)].sort((a, b) => b.slot - a.slot);
   return { events: merged.slice(0, limit), history };
 }

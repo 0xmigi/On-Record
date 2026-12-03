@@ -8,6 +8,7 @@ import {
   type ApiFunnel,
   type Network,
   type ProgramProfile,
+  LEGACY_GONE,
 } from "@onrecord/core";
 
 // ---------------------------------------------------------------------------
@@ -793,6 +794,7 @@ export async function computeWindowFunnel(
           where h.first_deploy_at >= ${windowStart.toISOString()}::timestamptz
             and h.first_deploy_at < ${`${seamDay}T00:00:00Z`}::timestamptz
             and h.closed_at is null and (s.facts ->> 'closedAt') is null
+            and h.program_id not in (${sql.join(LEGACY_GONE.map((id) => sql`${id}`), sql`, `)})
           group by 1, 2
         `).catch((err) => {
           logger.warn({ err: String(err) }, "funnel: archive framework read failed");

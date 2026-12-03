@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ProgramRow } from "@/components/ProgramRow";
-import { ARCHIVE_FROM, fetchSearch, looksLikeProgramId, type ApiArchivedProgram, type SearchSort } from "@/lib/api";
+import { ARCHIVE_TO, fetchSearch, looksLikeProgramId, type ApiArchivedProgram, type SearchSort } from "@/lib/api";
 import { dayStamp, truncateAddress } from "@/lib/format";
 
 export const metadata: Metadata = {
@@ -96,13 +96,13 @@ export default async function SearchPage({
 }
 
 /** Programs never seen live that the archive holds — deployed, upgraded or
- *  closed since ARCHIVE_FROM. A plain list: there is no score or activity to
+ *  closed by ARCHIVE_TO. A plain list: there is no score or activity to
  *  rank them by, only what the loader record says. */
 function ArchivedResults({ items }: { items: ApiArchivedProgram[] }) {
   return (
     <section className="archive-results">
       <p className="saved-hint">
-        {items.length} from the archive · never seen live, read from the Old Faithful and Blockzilla archives since {ARCHIVE_FROM}
+        {items.length} from the archive · never seen live, read from the Old Faithful and Blockzilla archives to {ARCHIVE_TO}
       </p>
       <ol className="radar-list">
         {items.map((p) => (
@@ -112,7 +112,7 @@ function ArchivedResults({ items }: { items: ApiArchivedProgram[] }) {
               <span className="cell-dim">
                 {p.framework === "unknown" ? "" : `${p.framework} · `}
                 {p.versions} version{p.versions === 1 ? "" : "s"}
-                {p.firstDeployAt ? ` · deployed ${dayStamp(p.firstDeployAt)}` : ""}
+                {p.firstDeployAt ? ` · deployed ${dayStamp(p.firstDeployAt)}` : " · launch date not recorded"}
               </span>
               {p.closedAt ? <span className="closed-chip">closed {dayStamp(p.closedAt)}</span> : null}
             </Link>

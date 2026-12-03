@@ -88,6 +88,8 @@ export interface ApiProgram {
   clusterSize: number | null; // members in its clone cluster, if any
   deployType: RadarType; // "deploy" = new program id, "upgrade" = existing program changed
   firstDeployAt: string | null; // ISO — the ORIGINAL deploy (deployedAt is the latest)
+  /** launched with an older loader in a block Solana holds no date for */
+  launchUndated?: boolean;
   upgradeCount: number; // successful upgrade instructions after the original deploy
   /** upgradeCount is a floor (loader record not fully read) — render as "N+" */
   upgradeCountTruncated?: boolean;
@@ -260,6 +262,9 @@ export interface ApiProgramDetail extends ApiProgram {
   /** fee payer of the first deploy — the way into that wallet's profile.
    *  Older API builds omit it. */
   deployer?: string | null;
+  /** set when the launch came from an older loader; `at` is null when that block
+   *  has no date on chain */
+  legacyLaunch?: { at: string | null; loader: "v1" | "v2"; codeMatches: boolean | null } | null;
   sha256: string | null;
   events: ApiRawEvent[]; // deploy/upgrade/authority timeline, newest first
   neighbors: ApiNeighbor[]; // nearest bytecode fingerprints
@@ -678,9 +683,10 @@ export interface ApiSearchResult {
 }
 
 /** The span the archive's records cover on mainnet — the one place the UI
- *  states it. Epochs 293–1056 are read from Old Faithful, 0–292 from Blockzilla;
- *  the upgradeable loader's first recorded deploy there is 19 Jan 2021. */
-export const ARCHIVE_FROM = "19 Jan 2021";
+ *  states it. Epochs 293–1056 are read from Old Faithful, 0–292 from Blockzilla,
+ *  from slot 0. ARCHIVE_FROM is the first deploy with a date: 47 older-loader
+ *  programs came before Solana recorded block times. */
+export const ARCHIVE_FROM = "12 Oct 2020";
 export const ARCHIVE_TO = "13 Oct 2026";
 
 /** A program known only from the archive: deployed, upgraded or closed inside
@@ -698,7 +704,9 @@ export interface ApiArchivedProgram {
 }
 
 export interface ApiArchiveDetail extends ApiArchivedProgram {
-  programDataAddress: string;
+  programDataAddress: string | null;
+  legacyLoader?: "v1" | "v2" | null;
+  chainCheck?: { at: string; owner: string | null } | null;
   authority: string | null;
   sizeBytes: number | null;
   sha256: string | null;

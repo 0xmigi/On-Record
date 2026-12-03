@@ -51,7 +51,7 @@ function fmtSpan(ms: number): string {
 }
 
 export function deriveLifecycle(p: ApiProgram): Lifecycle {
-  const deployed = p.firstDeployAt ?? p.deployedAt;
+  const deployed = p.launchUndated ? null : (p.firstDeployAt ?? p.deployedAt);
   let lifespanMs: number | null = null;
   if (p.closed && p.closedAt && deployed) {
     lifespanMs = Math.max(0, Date.parse(p.closedAt) - Date.parse(deployed));

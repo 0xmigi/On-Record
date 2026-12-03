@@ -318,7 +318,7 @@ export async function StatsPage({
         <section className="stat-card stat-card-wide">
           <SectionHeader
             title="Deploys over time"
-            info={`New deploys and upgrades, stacked, per time bucket. Like the rest of the page, it shows the network picked in settings; on all networks, mainnet is solid and devnet hatched, on one scale. The time frames drive the whole page. Older buckets undercount — the loader only stores each program's last deploy slot. On 90d and longer: one bar per day or week, and on mainnet the bars before the record starts come from the Old Faithful and Blockzilla archives, every upgradeable-loader deploy and upgrade they record since ${ARCHIVE_FROM}.`}
+            info={`New deploys and upgrades, stacked, per time bucket. Like the rest of the page, it shows the network picked in settings; on all networks, mainnet is solid and devnet hatched, on one scale. The time frames drive the whole page. Older buckets undercount — the loader only stores each program's last deploy slot. On 90d and longer: one bar per day or week, and on mainnet the bars before the record starts come from the Old Faithful and Blockzilla archives, every deploy and upgrade they record since ${ARCHIVE_FROM}; 47 earlier launches have no date on chain and are left out.`}
           />
           <FlowChart
             volume={funnel.volume}

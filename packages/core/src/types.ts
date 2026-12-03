@@ -390,6 +390,8 @@ export interface ApiProgram {
   // --- deploy vs upgrade (from the loader record) ---
   deployType: "deploy" | "upgrade";
   firstDeployAt: string | null; // ISO — the ORIGINAL deploy (deployedAt is the latest)
+  /** launched with an older loader in a block Solana holds no date for */
+  launchUndated?: boolean;
   upgradeCount: number; // successful upgrade instructions after the original deploy
   /** upgradeCount is a floor (loader record not fully read) — render as "N+" */
   upgradeCountTruncated: boolean;
@@ -518,6 +520,9 @@ export interface ApiProgramDetail extends ApiProgram {
   /** fee payer of the first successful deploy (the loader record), null when
    *  the record holds no deploy. Older API builds omit it. */
   deployer?: string | null;
+  /** set when the launch came from an older loader; `at` is null when that block
+   *  has no date on chain */
+  legacyLaunch?: { at: string | null; loader: "v1" | "v2"; codeMatches: boolean | null } | null;
   sha256: string | null;
   events: ApiRawEvent[];
   neighbors: { programId: string; distance: number; name: string | null }[];

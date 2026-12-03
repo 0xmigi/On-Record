@@ -18,6 +18,7 @@ import {
   type SourceFrameworkFact,
   type LanguageFact,
   type TrafficSample,
+  LEGACY_LAUNCHES,
 } from "@onrecord/core";
 import { familyFor } from "./interest.js";
 import { rankUtilisation, sampleComputeOnDemand, type ComputeSample } from "./compute.js";
@@ -331,11 +332,14 @@ export async function buildDossier(programId: string, opts: DossierOptions = {})
         : (profile?.framework ?? "framework unknown");
 
   // --- header ---------------------------------------------------------------
+  const legacy = network === "mainnet" ? LEGACY_LAUNCHES[row.id] : undefined;
+  const undated = legacy?.at === null;
+  const launched = legacy?.at ? new Date(legacy.at) : (row.firstDeployAt ?? row.firstSeenAt);
   out.push(`# ${row.name ?? "(unnamed)"} — \`${row.id}\``);
   out.push("");
   out.push(
     `${network} · ${fwLabel} · ${fmtBytes(row.sizeBytes)} · ` +
-      `first deployed ${iso(row.firstDeployAt ?? row.firstSeenAt)}` +
+      `first deployed ${undated ? "on a date Solana does not record" : iso(launched)}` +
       (facts.closedAt ? ` · **CLOSED ${facts.closedAt}** (rent reclaimed)` : ""),
   );
   out.push("");
@@ -346,9 +350,17 @@ export async function buildDossier(programId: string, opts: DossierOptions = {})
 
   // --- identity -------------------------------------------------------------
   h("Identity and deployment");
-  const age = daysSince(row.firstDeployAt ?? row.firstSeenAt);
+  const age = undated ? null : daysSince(launched);
   out.push(fact("Name", row.name, row.name ? "recovered from bytecode or declared" : "no name recovered"));
-  out.push(fact("First deploy", iso(row.firstDeployAt ?? row.firstSeenAt), "ProgramData signature history (oldest)"));
+  out.push(
+    fact(
+      "First deploy",
+      undated ? null : iso(launched),
+      legacy
+        ? `older-loader Finalize in the archive${undated ? "; Solana holds no date for that block" : ""}`
+        : "ProgramData signature history (oldest)",
+    ),
+  );
   out.push(
     fact(
       "Age",
