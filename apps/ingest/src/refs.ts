@@ -106,7 +106,8 @@ export interface EdgeNode {
   id: string;
   name: string | null;
   crate: string | null;
-  /** the neighbour's own transactions in the last 24h — NOT flow over the edge */
+  /** the neighbour's own transactions in the last 24h — NOT flow over the edge.
+   *  Null when unsampled, or past the first TRAFFIC_PER_SIDE in a direction. */
   txns24h: number | null;
   txnsTruncated: boolean;
   /** its own hourly series, thinned for a chip-sized spark */
@@ -117,6 +118,10 @@ export interface ProgramEdges {
   names: EdgeNode[];
   namedBy: EdgeNode[];
 }
+
+/** Neighbours per direction that carry traffic. The map shows twelve after
+ *  dropping the ~10 infrastructure names and repeats, so this leaves room. */
+const TRAFFIC_PER_SIDE = 60;
 
 /** 168 hourly points into ~40 — a 200px-wide spark can't resolve more, and
  *  shipping the full series for a dozen neighbours would dwarf the rest of the
@@ -156,14 +161,31 @@ export async function edgesFor(network: Network, programId: string): Promise<Pro
           id: schema.subjects.id,
           name: schema.subjects.name,
           crate: schema.subjects.crate,
-          facts: schema.subjects.facts,
         })
         .from(schema.subjects)
         .where(and(eq(schema.subjects.network, network), inArray(schema.subjects.id, ids)))
     : [];
+
+  // Traffic lives in `facts`, which is big. ~9,900 programs name SPL Token, and
+  // reading 33 MB of facts for all of them took longer than the page waits. The
+  // map draws twelve a side, so only the front of each list gets traffic; every
+  // neighbour still comes back named, and the counts stay whole.
+  const front = [
+    ...new Set([
+      ...rows.filter((r) => r.from === programId).slice(0, TRAFFIC_PER_SIDE).map((r) => r.to),
+      ...rows.filter((r) => r.to === programId).slice(0, TRAFFIC_PER_SIDE).map((r) => r.from),
+    ]),
+  ].filter((i) => i !== programId);
+  const traffic = front.length
+    ? await db
+        .select({ id: schema.subjects.id, facts: schema.subjects.facts })
+        .from(schema.subjects)
+        .where(and(eq(schema.subjects.network, network), inArray(schema.subjects.id, front)))
+    : [];
+  const factsById = new Map(traffic.map((t) => [t.id, t.facts]));
   const byId = new Map(
     meta.map((m) => {
-      const f = (m.facts ?? {}) as {
+      const f = (factsById.get(m.id) ?? {}) as {
         momentum?: { txns24h?: number; txns24hTruncated?: boolean };
         activity?: { t: number; c: number }[];
       };
