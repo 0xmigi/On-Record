@@ -6,7 +6,8 @@ import {
   newId,
   enqueue,
   getQueue,
-  getAccountBytes,
+  getAccountWithBalance,
+  getBalances,
   inspectProgramAccount,
   parseProgramDataAccount,
   sha256Hex,
@@ -16,7 +17,6 @@ import {
   stageLogger,
   getConfig,
   getFundingTrail,
-  deployRentLamports,
   getEarlyActivity,
   profileProgram,
   deriveBytecodeIdentity,
@@ -150,27 +150,39 @@ export async function fingerprintStage(eventId: string, given?: GivenBytecode): 
   const address = event.programDataAddress;
   let bytecode: Buffer;
   let programDataBytes: number;
+  let lockedLamports: number | null = null;
   let upgradeAuthority: string | null = null;
   if (given) {
     bytecode = given.bytecode;
     programDataBytes = given.programDataBytes;
     upgradeAuthority = given.upgradeAuthority;
   } else if (address) {
-    const raw = await getAccountBytes(network, address);
-    if (!raw) {
+    const account = await getAccountWithBalance(network, address);
+    if (!account) {
       enrichment.error = "programdata account not found (closed already?)";
       await saveEnrichment(eventId, enrichment, "fingerprint_failed");
       log.warn({ eventId, outcome: "account_missing" }, "done");
       return;
     }
-    const parsed = parseProgramDataAccount(raw);
+    const parsed = parseProgramDataAccount(account.data);
     if (!parsed) {
       enrichment.error = "account is not a ProgramData account";
       await saveEnrichment(eventId, enrichment, "fingerprint_failed");
       return;
     }
     bytecode = parsed.bytecode;
-    programDataBytes = raw.length;
+    programDataBytes = account.data.length;
+    // What the program's accounts hold, not what a formula says they should:
+    // rent per byte has been cut more than once, differently on each cluster.
+    // Both balances or nothing.
+    if (event.programId) {
+      try {
+        const own = (await getBalances(network, [event.programId])).get(event.programId);
+        if (own != null) lockedLamports = own + account.lamports;
+      } catch (err) {
+        log.warn({ eventId, err: String(err) }, "program account balance not read");
+      }
+    }
     upgradeAuthority = parsed.upgradeAuthority;
   } else {
     const acct = await inspectProgramAccount(network, event.programId);
@@ -181,8 +193,7 @@ export async function fingerprintStage(eventId: string, given?: GivenBytecode): 
       return;
     }
     bytecode = acct.bytecode;
-    // There is no ProgramData account, so there is no deploy rent to quote —
-    // 0 keeps deployCostLamports off the record rather than inventing a figure.
+    // There is no ProgramData account, so there is no deploy rent to quote.
     programDataBytes = 0;
   }
 
@@ -196,6 +207,7 @@ export async function fingerprintStage(eventId: string, given?: GivenBytecode): 
     tlsh: await tlshHash(bytecode),
     sizeBytes: bytecode.length,
     programDataBytes,
+    ...(lockedLamports != null ? { lockedLamports } : {}),
     idl: md.idl,
     strings: extractStrings(bytecode),
   };
@@ -516,7 +528,7 @@ async function upsertSubject(
       ...(bi ? { social: bi.social, website: bi.website, hasSecurityTxt: bi.hasSecurityTxt, anchor: bi.anchor } : {}),
       ...(bi?.securityTxt ? { securityTxt: bi.securityTxt } : {}),
       ...(dep ? { upgradeCount: dep.upgradeCount, upgradeCountTruncated: dep.upgradeCountTruncated ?? false } : {}),
-      ...(fp?.programDataBytes ? { deployCostLamports: deployRentLamports(fp.programDataBytes) } : {}),
+      ...(fp?.lockedLamports ? { deployCostLamports: fp.lockedLamports } : {}),
       // the machine that compiled this version, from paths left in the bytes
       // (buildclues.ts); counted on the stats page
       ...(fp?.strings ? { buildMachine: buildMachineOf(fp.strings) } : {}),

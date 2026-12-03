@@ -457,12 +457,14 @@ function commands(programId: string, rpcUrl: string, authority: string | null, a
       ];
     },
     deploy: (library) => {
-      const build: Fix = { text: "Build it in the pinned container:", command: "solana-verify build" };
+      // devnet takes only SBPF v3 (SIMD-0500, active there since 2 Dec 2026)
+      const buildCmd = `solana-verify build${cluster === "devnet" ? " --arch v3" : ""}`;
+      const build: Fix = { text: "Build it in the pinned container:", command: buildCmd };
       if (!proposals)
         return [
           {
             text: "Build it in the pinned container and deploy exactly that .so. A program built any other way can't be verified without redeploying.",
-            command: "solana-verify build",
+            command: buildCmd,
           },
         ];
       return [

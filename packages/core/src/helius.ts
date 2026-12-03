@@ -138,6 +138,14 @@ interface AccountInfo {
  *  ProgramData accounts run to megabytes and this is the cheap way to move
  *  them (spec §4.1). */
 export async function getAccountBytes(network: Network, address: string): Promise<Buffer | null> {
+  return (await getAccountWithBalance(network, address))?.data ?? null;
+}
+
+/** getAccountBytes plus the account's balance, which the same response carries. */
+export async function getAccountWithBalance(
+  network: Network,
+  address: string,
+): Promise<{ data: Buffer; lamports: number } | null> {
   const result = await rpc<{ value: AccountInfo | null }>(network, "getAccountInfo", [
     address,
     { encoding: "base64+zstd", commitment: "confirmed" },
@@ -145,8 +153,26 @@ export async function getAccountBytes(network: Network, address: string): Promis
   if (!result.value) return null;
   const [payload, encoding] = result.value.data;
   const raw = Buffer.from(payload, "base64");
-  if (encoding === "base64+zstd") return Buffer.from(decompress(raw));
-  return raw;
+  const data = encoding === "base64+zstd" ? Buffer.from(decompress(raw)) : raw;
+  return { data, lamports: result.value.lamports };
+}
+
+/** Balances of many accounts, 100 per getMultipleAccounts call, no data read.
+ *  A missing account is left out. */
+export async function getBalances(network: Network, addresses: string[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  for (let i = 0; i < addresses.length; i += 100) {
+    const chunk = addresses.slice(i, i + 100);
+    const result = await rpc<{ value: (AccountInfo | null)[] }>(network, "getMultipleAccounts", [
+      chunk,
+      { encoding: "base64", dataSlice: { offset: 0, length: 0 }, commitment: "confirmed" },
+    ]);
+    chunk.forEach((address, j) => {
+      const acc = result.value[j];
+      if (acc) out.set(address, acc.lamports);
+    });
+  }
+  return out;
 }
 
 /** Fetch several small accounts in one round-trip (getMultipleAccounts).
@@ -184,6 +210,8 @@ export async function programDataAlive(network: Network, address: string): Promi
 export async function programDataAliveMany(
   network: Network,
   addresses: string[],
+  /** filled with each account's balance, which the same response carries */
+  balances?: Map<string, number>,
 ): Promise<Map<string, boolean>> {
   const out = new Map<string, boolean>();
   for (let i = 0; i < addresses.length; i += 100) {
@@ -195,6 +223,7 @@ export async function programDataAliveMany(
     );
     chunk.forEach((address, j) => {
       const acc = result.value[j];
+      if (acc) balances?.set(address, acc.lamports);
       if (!acc || acc.lamports === 0) return out.set(address, false);
       const head = Buffer.from(acc.data[0], "base64");
       out.set(address, head.length >= 4 && head.readUInt32LE(0) === 3);
@@ -698,18 +727,6 @@ export async function getFundingTrail(
   } catch {
     return NO_TRAIL;
   }
-}
-
-// --- Deploy cost -------------------------------------------------------------
-
-/** Rent-exempt lamports a deploy locks on chain: the 36-byte Program account +
- *  the ProgramData account (header + allocated bytecode). Solana's rent math:
- *  (128-byte account overhead + data_len) × 3,480 lamports/byte-year × 2 years.
- *  Deterministic from account size — no RPC needed. */
-export function deployRentLamports(programDataAccountBytes: number): number {
-  const LAMPORTS_PER_BYTE_2Y = 3_480 * 2;
-  const PROGRAM_ACCOUNT_BYTES = 36;
-  return (128 + PROGRAM_ACCOUNT_BYTES + 128 + programDataAccountBytes) * LAMPORTS_PER_BYTE_2Y;
 }
 
 // --- Upgradeable-loader account parsing -------------------------------------

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { db, logger, programDataAliveMany, type Network } from "@onrecord/core";
+import { db, getBalances, logger, programDataAliveMany, type Network } from "@onrecord/core";
 import { refreshInterest } from "./interest.js";
 import { refreshLoaderRecord } from "./loader-history.js";
 import { refreshDossier } from "./revalidate.js";
@@ -165,19 +165,48 @@ export async function familyOf(network: Network, ids: string[]): Promise<string[
   return rows.map((r) => r.id);
 }
 
+/** The SOL each live program's two accounts hold, kept current: it changes on
+ *  an upgrade or extension, and every row from before 3 Dec 2026 was computed
+ *  from a rent rate that no longer applies. Adds one credit per 100 programs;
+ *  only rows whose figure moved are written. */
+async function recordLocked(network: Network, live: Target[], pdBalances: Map<string, number>): Promise<void> {
+  let own: Map<string, number>;
+  try {
+    own = await getBalances(network, live.map((t) => t.id));
+  } catch (err) {
+    logger.warn({ network, err: String(err) }, "closed sweep: balances not read");
+    return;
+  }
+  const rows = live.flatMap((t) => {
+    const a = own.get(t.id);
+    const b = pdBalances.get(t.pd);
+    return a == null || b == null ? [] : [{ id: t.id, v: a + b }];
+  });
+  for (let i = 0; i < rows.length; i += 500) {
+    await db.execute(sql`
+      update subjects s
+      set facts = coalesce(s.facts, '{}'::jsonb) || jsonb_build_object('deployCostLamports', x.v)
+      from jsonb_to_recordset(${JSON.stringify(rows.slice(i, i + 500))}::jsonb) as x(id text, v bigint)
+      where s.id = x.id and s.network = ${network}
+        and (s.facts ->> 'deployCostLamports') is distinct from x.v::text
+    `);
+  }
+}
+
 export async function sweepClosed(network: Network = "mainnet"): Promise<void> {
   const recent = await sweepTargets(network, true, RECENT_MAX);
   const rotation = ROTATE_MAX > 0 ? await sweepTargets(network, false, ROTATE_MAX) : [];
   const targets = [...recent, ...rotation];
 
   let aliveByPd: Map<string, boolean>;
+  const balances = new Map<string, number>();
   try {
     // Alive = present + funded + state tag 3. A closed program's ProgramData
     // is NOT deleted — it survives as a 4-byte Uninitialized husk with zero
     // lamports, so a bare existence probe never detects a close. Batched, one
     // credit per 100. Throws on RPC error, so a transient failure skips the
     // run rather than false-marks.
-    aliveByPd = await programDataAliveMany(network, [...new Set(targets.map((t) => t.pd))]);
+    aliveByPd = await programDataAliveMany(network, [...new Set(targets.map((t) => t.pd))], balances);
   } catch (err) {
     logger.warn({ network, err: String(err) }, "closed sweep: batch lookup failed");
     return;
@@ -194,6 +223,7 @@ export async function sweepClosed(network: Network = "mainnet"): Promise<void> {
         where network = ${network} and id in (select jsonb_array_elements_text(${JSON.stringify(alive.slice(i, i + 500))}::jsonb))
       `);
     }
+    await recordLocked(network, targets.filter((t) => aliveByPd.get(t.pd) === true), balances);
     const { times, credits } = await closeTimes(network, dead, { refresh: true, detectedAt: sweptAt });
     const { siblings } = await markClosed(network, times, sweptAt);
     const fromLoader = [...times.values()].filter((t) => t.source === "loader").length;

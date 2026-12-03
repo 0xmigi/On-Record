@@ -579,6 +579,16 @@ const V2_MARKER = "require_eq violation";
  *  names, so they only ever corroborate. */
 const V2_PATHS = ["src/cursor.rs", "src/context.rs", "src/pod.rs", "src/dispatch.rs", "src/loader.rs"];
 
+// A program that calls no other program has neither CPI syscall, so its
+// entrypoint's panic path is all that can name it. Calibrated 3 Dec 2026 on
+// random samples of 2,500 ProgramData accounts per network: Pinocchio's path is
+// in 117 of 359 programs on the C call and in 0 of 777 non-Anchor ones on the
+// Rust call; solana-program's is in 481 of those 777 and in 8 of the 359. No
+// program carries both. A program's own file can share either name, so this
+// stays an inference, like the CPI rule.
+const PINOCCHIO_ENTRYPOINT = "src/entrypoint/mod.rs";
+const NATIVE_ENTRYPOINT = "src/entrypoint.rs";
+
 function classifyAnchor(elf: Buffer, hay: string, handlers: string[]): AnchorBuild | null {
   if (V1_RUNTIME.test(hay) || LEGACY_IDL_IX.test(hay)) {
     return LEGACY_IDL_IX.test(hay)
@@ -684,9 +694,14 @@ export function profileProgram(
     framework = "custom";
   } else if (syscalls.includes("sol_invoke_signed_c")) {
     framework = "pinocchio"; // C-ABI, no-std
-  } else if (syscalls.length > 0) {
+  } else if (syscalls.includes("sol_invoke_signed_rust")) {
+    framework = "native"; // solana-program's own CPI call
+  } else if (hay.includes(PINOCCHIO_ENTRYPOINT)) {
+    framework = "pinocchio";
+  } else if (hay.includes(NATIVE_ENTRYPOINT)) {
     framework = "native";
   } else {
+    // Calls no other program and names no entrypoint: the bytes don't say.
     framework = "unknown";
   }
 

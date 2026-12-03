@@ -6,7 +6,6 @@ import {
   getAccountBytes,
   parseProgramDataAccount,
   deriveBytecodeIdentity,
-  deployRentLamports,
   sha256Hex,
   tlshHash,
   newId,
@@ -71,7 +70,6 @@ async function run(network: Network): Promise<void> {
         anchor: bi.anchor,
         upgradeCount,
         upgradeCountTruncated: rec.incomplete,
-        deployCostLamports: deployRentLamports(raw.length),
         ...(bi.securityTxt ? { securityTxt: bi.securityTxt } : {}),
       };
 

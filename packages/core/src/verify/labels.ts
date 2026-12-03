@@ -45,7 +45,7 @@ export const PENDING_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 const REASONS: Record<Problem | "never-submitted", string> = {
   stale: "the recipe is for an older version",
-  "never-built": "recipe uploaded, never built",
+  "never-built": "recipe uploaded, not built yet",
   "source-missing": "the source repo is gone",
   "commit-missing": "the commit is missing from the repo",
   "hash-differs": "the rebuild doesn't match",
@@ -97,7 +97,7 @@ export function versionLabels(report: Report, now = Date.now()): VersionLabels {
     ? { signedBy: match.signedBy, repoUrl: match.repoUrl, commit: match.commit, verifiedAt: match.verifiedAt }
     : undefined;
   labels[p.hash] = pending
-    ? { state: "pending", reason: "deployed in the last day, not verified yet" }
+    ? { state: "pending", reason: problem === "never-built" ? REASONS["never-built"] : "deployed in the last day, not verified yet" }
     : { state: "not-verified", reason: problem ? REASONS[problem] : undefined, ...(reproduced ? { reproduced } : {}) };
   return labels;
 }

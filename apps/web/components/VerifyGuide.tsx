@@ -135,6 +135,9 @@ function read(d: GuideData) {
     before: d.verification?.broke ?? null,
     recipeRepoGone: reason === "the source repo is gone" || reason === "the commit is missing from the repo",
     rebuildDiffers: reason === "the rebuild doesn't match",
+    /** uploaded, and OtterSec has no build of it: nothing has been compared */
+    unbuilt: cur?.status === "not-verified" && (reason === "recipe uploaded, not built yet" || reason === "recipe uploaded, never built"),
+    oldRecipe: cur?.status === "verified-older-build" || reason === "the recipe is for an older version",
   };
 }
 
@@ -148,6 +151,10 @@ function steps(d: GuideData, siblingSquads: Squads | null): StepDef[] {
   const devnet = p.network === "devnet";
   // the cluster every command runs against; solana and solana-verify read it alike
   const u = devnet ? "-ud" : "-um";
+  // devnet takes only SBPF v3 since slot 528768000 (SIMD-0500, 2 Dec 2026), and
+  // solana-verify builds v0 unless told. The recipe has to name it too, or the
+  // rebuild is v0. Mainnet still takes v0.
+  const arch = devnet ? " --arch v3" : "";
   const auth = p.authority ? short(p.authority) : "—";
   const lastCommit = r.before?.commit ? r.before.commit.slice(0, 7) : null;
   const ms = p.multisig?.threshold ? p.multisig : null;
@@ -201,9 +208,10 @@ function steps(d: GuideData, siblingSquads: Squads | null): StepDef[] {
         how: [
           "Requires Docker and solana-verify. Build from the commit that gets deployed.",
           "Repos with several programs: add --library-name with this program's crate.",
+          ...(devnet ? ["Devnet only accepts SBPF v3, so every command names it."] : []),
         ],
         // devnet needs 0.6.1: the first release that can reach OtterSec's devnet verifier
-        commands: [devnet ? "cargo install solana-verify@0.6.1" : "cargo install solana-verify", "solana-verify build"],
+        commands: [devnet ? "cargo install solana-verify@0.6.1" : "cargo install solana-verify", `solana-verify build${arch}`],
         when: "a rebuild in the container matches the bytes on chain",
       };
 
@@ -267,30 +275,41 @@ function steps(d: GuideData, siblingSquads: Squads | null): StepDef[] {
   const leanArgs = lean
     ? " --library-name <program> --workspace-path verify --base-image ghcr.io/midtermdev/lean-verify@<digest>"
     : "";
+  const recipeArgs = lean ? leanArgs : arch;
   const recipe: StepDef = {
     title: signer.kind === "squads" ? "Propose the recipe" : "Upload the recipe",
     state: r.verified ? "done" : "blocked",
     glyph: "file",
     key: "recipe",
-    need: r.cur?.status === "never-submitted" ? "needs uploading" : "needs a matching rebuild",
+    need:
+      r.cur?.status === "never-submitted"
+        ? "needs uploading"
+        : r.unbuilt
+          ? "needs OtterSec's build"
+          : r.oldRecipe
+            ? "needs uploading again"
+            : "needs a matching rebuild",
     value: r.verified
       ? "on chain"
       : r.cur?.status === "never-submitted"
         ? "none on chain"
-        : r.cur?.status === "verified-older-build" || r.reason === "the recipe is for an older version"
-          ? "for an older version"
-          : r.reason ?? "no match",
+        : r.unbuilt
+          ? "uploaded, not built yet"
+          : r.oldRecipe
+            ? "for an older version"
+            : r.reason ?? "no match",
     how: [
       signer.kind === "squads"
         ? "Signed by the vault: exported as a transaction, imported in Squads (Transaction Builder, Import), approved and executed."
         : "Run from the deployed commit, signed by the upgrade authority.",
       ...(devnet ? ["If OtterSec hasn't built it yet, the last command asks for the build."] : []),
+      ...(devnet && !lean ? ["Deployed before 2 Dec 2026? Name the SBPF version that build used instead of v3."] : []),
       ...(lean ? ["The recipe names the Lean Verify image by its digest, which lean-verify check prints; OtterSec rebuilds in that image."] : []),
     ],
     commands: [
       signer.kind === "squads"
-        ? `solana-verify export-pda-tx ${u} ${repo} --program-id ${p.id} --uploader ${p.authority ?? "<vault>"} --commit-hash <commit>${leanArgs}`
-        : `solana-verify verify-from-repo ${u} --program-id ${p.id} ${repo} --commit-hash <commit>${leanArgs}`,
+        ? `solana-verify export-pda-tx ${u} ${repo} --program-id ${p.id} --uploader ${p.authority ?? "<vault>"} --commit-hash <commit>${recipeArgs}`
+        : `solana-verify verify-from-repo ${u} --program-id ${p.id} ${repo} --commit-hash <commit>${recipeArgs}`,
       // mainnet only needs the upload: OtterSec watches the chain. On devnet most
       // uploads had no OtterSec build (3 Dec 2026), so the submit is offered there.
       ...(devnet ? [`solana-verify remote submit-job -ud --program-id ${p.id} --uploader ${p.authority ?? "<uploader>"}`] : []),
@@ -392,7 +411,19 @@ function facts(d: GuideData, siblingSquads: Squads | null): VerifyFacts {
     builtOn: machine === "mac" ? "mac" : machine === "linux" ? "linux" : null,
     auth: signer.kind === "squads" ? signer.label.replace("Squads ", "") : signer.label,
     source: src ? repoLabel(src) : null,
-    recipe: !r.cur ? null : r.verified ? "verified" : r.cur.status === "never-submitted" ? "none" : "not matching",
+    recipe: !r.cur
+      ? null
+      : r.verified
+        ? "verified"
+        : r.cur.status === "never-submitted"
+          ? "none"
+          : r.unbuilt
+            ? "not built yet"
+            : r.oldRecipe
+              ? "older version"
+              : r.rebuildDiffers
+                ? "not matching"
+                : "not verified",
   };
 }
 

@@ -63,6 +63,9 @@ export interface Fingerprint {
   /** full ProgramData account size (header + allocated bytecode incl. padding) —
    *  what the deployer's rent is actually locked against */
   programDataBytes?: number;
+  /** SOL held by the program's two accounts when this version was read, in
+   *  lamports: the Program account plus ProgramData. Read, never computed. */
+  lockedLamports?: number;
   idl: { instructions: string[]; accounts: string[] } | null;
   strings: string[];
 }
