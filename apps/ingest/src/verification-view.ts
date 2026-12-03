@@ -9,6 +9,7 @@ import {
   versionLabels,
   buildImageOf,
   type BuildImage,
+  type Network,
   type VerificationFix,
   type VerificationReport,
   type VersionLabel,
@@ -19,17 +20,18 @@ import { openBreak, stampVerified, type Stamp } from "./verification-stamps.js";
 // ---------------------------------------------------------------------------
 // Verification per version, for The Record.
 //
-// Runs the verify doctor (packages/core/src/verify) against mainnet and
+// Runs the verify doctor (packages/core/src/verify) against one cluster and
 // labels each version by hash. Every match seen here is kept on the record
 // (verification-stamps.ts) and merged back in on every read, so a version
 // keeps its label after OtterSec has moved on.
 //
-// Mainnet only: OtterSec's remote verifier doesn't serve devnet.
+// Mainnet unless asked: devnet has its own OtterSec verifier, and its answer is
+// kept apart from mainnet's, because one address can hold different code on each.
 // ---------------------------------------------------------------------------
 
 export interface VerificationView {
   checkedAt: string;
-  /** The live version's diagnosis; null when the program isn't live on mainnet. */
+  /** The live version's diagnosis; null when the program isn't live on this cluster. */
   current: {
     hash: string;
     status: VerificationReport["status"];
@@ -93,22 +95,23 @@ const CACHE_MS = 15 * 60_000;
 const cache = new Map<string, { view: VerificationView; at: number }>();
 const inFlight = new Map<string, Promise<VerificationView | null>>();
 
-export function getVerificationView(programId: string): Promise<VerificationView | null> {
-  const hit = cache.get(programId);
+export function getVerificationView(programId: string, network: Network = "mainnet"): Promise<VerificationView | null> {
+  const key = `${network}:${programId}`;
+  const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_MS) return Promise.resolve(hit.view);
-  let run = inFlight.get(programId);
+  let run = inFlight.get(key);
   if (!run) {
-    run = build(programId)
+    run = build(programId, network)
       .then((view) => {
-        if (view) cache.set(programId, { view, at: Date.now() });
+        if (view) cache.set(key, { view, at: Date.now() });
         return view;
       })
       .catch((err: unknown) => {
         logger.warn({ programId, err: String(err) }, "verification view failed");
         return null;
       })
-      .finally(() => inFlight.delete(programId));
-    inFlight.set(programId, run);
+      .finally(() => inFlight.delete(key));
+    inFlight.set(key, run);
   }
   return run;
 }
@@ -148,7 +151,10 @@ function storedValid(stored: StoredReport | null | undefined, key: string): stor
   return age >= 0 && age < (fresh ? FRESH_TTL_MS : STORED_TTL_MS);
 }
 
-async function build(programId: string): Promise<VerificationView> {
+async function build(programId: string, network: Network): Promise<VerificationView> {
+  // a devnet diagnosis never shares a key with a mainnet one: the subject row
+  // survives a devnet program's promotion to mainnet
+  const reportKey = network === "mainnet" ? "verificationReport" : "verificationReportDevnet";
   const rows = await db
     .select({
       hash: schema.events.sha256After,
@@ -159,7 +165,7 @@ async function build(programId: string): Promise<VerificationView> {
     .where(
       and(
         eq(schema.events.programId, programId),
-        eq(schema.events.network, "mainnet"),
+        eq(schema.events.network, network),
         isNotNull(schema.events.sha256After),
       ),
     );
@@ -168,7 +174,7 @@ async function build(programId: string): Promise<VerificationView> {
   const stampsNow = rows.filter((r) => r.stamp?.verified).length;
 
   const subject = await db
-    .select({ stored: sql<StoredReport | null>`${schema.subjects.facts}->'verificationReport'` })
+    .select({ stored: sql<StoredReport | null>`${schema.subjects.facts}->${sql.raw(`'${reportKey}'`)}` })
     .from(schema.subjects)
     // by id alone: a program first seen on devnet keeps a devnet subject row
     // even once it is live on mainnet, and its diagnosis belongs there too
@@ -178,7 +184,7 @@ async function build(programId: string): Promise<VerificationView> {
   const report: VerificationReport = reuse
     ? stored.report
     : await diagnoseVerification(programId, {
-        rpcUrl: rpcUrl("mainnet"),
+        rpcUrl: rpcUrl(network),
         githubToken: env.GITHUB_TOKEN || undefined,
       });
   const live = versionLabels(report);
@@ -198,7 +204,7 @@ async function build(programId: string): Promise<VerificationView> {
   let newStamps = 0;
   for (const [hash, label] of Object.entries(live)) {
     if (label.state !== "verified" || stamped.has(hash) || !onRecord.has(hash)) continue;
-    await stampVerified(programId, "mainnet", hash, label, "page");
+    await stampVerified(programId, network, hash, label, "page");
     newStamps += rows.filter((r) => r.hash === hash && !r.stamp?.verified).length;
   }
 
@@ -213,13 +219,13 @@ async function build(programId: string): Promise<VerificationView> {
     await db
       .update(schema.subjects)
       .set({
-        facts: sql`coalesce(${schema.subjects.facts}, '{}'::jsonb) || ${JSON.stringify({ verificationReport: entry })}::jsonb`,
+        facts: sql`coalesce(${schema.subjects.facts}, '{}'::jsonb) || ${JSON.stringify({ [reportKey]: entry })}::jsonb`,
       })
       .where(eq(schema.subjects.id, programId));
   }
 
   const p = report.program;
-  const brk = p && versions[p.hash]?.state !== "verified" ? await openBreak(programId, "mainnet") : null;
+  const brk = p && versions[p.hash]?.state !== "verified" ? await openBreak(programId, network) : null;
   // the recipe whose build OtterSec matched to these bytes
   const matched =
     p && report.status === "verified"

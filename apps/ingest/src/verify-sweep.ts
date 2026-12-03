@@ -40,6 +40,9 @@ const VERIFY_MAX = Number(process.env.VERIFY_SWEEP_MAX ?? 250);
  *  sweep is the backstop for what the fast path structurally cannot see, not
  *  the primary mechanism. */
 const RECHECK_HOURS = Number(process.env.VERIFY_RECHECK_HOURS ?? 168);
+/** Devnet has no fast path: its verifier lists 5 programs (3 Dec 2026), so the
+ *  sweep itself just asks about all of them often. No RPC, only OtterSec. */
+const DEVNET_RECHECK_HOURS = Number(process.env.VERIFY_DEVNET_RECHECK_HOURS ?? 1);
 
 export interface VerifySweepResult {
   checked: number;
@@ -51,12 +54,9 @@ export interface VerifySweepResult {
 }
 
 export async function sweepVerification(network: Network = "mainnet"): Promise<VerifySweepResult> {
-  // verified builds are a mainnet registry concept; devnet has none
-  if (network === "devnet") return { checked: 0, gained: 0, lost: 0, skipped: "no-registry" };
-
   let registry: string[];
   try {
-    registry = await fetchVerifiedProgramIds();
+    registry = await fetchVerifiedProgramIds(network);
   } catch (err) {
     logger.warn({ err: String(err) }, "verify-sweep: registry fetch failed");
     return { checked: 0, gained: 0, lost: 0, skipped: "no-registry" };
@@ -80,7 +80,7 @@ export async function sweepVerification(network: Network = "mainnet"): Promise<V
         or(inArray(schema.subjects.id, registry), eq(schema.subjects.verified, true)),
         sql`(${schema.subjects.facts}->>'verifiedCheckedAt' is null
              or (${schema.subjects.facts}->>'verifiedCheckedAt')::timestamptz
-                < now() - ${`${RECHECK_HOURS} hours`}::interval)`,
+                < now() - ${`${network === "devnet" ? DEVNET_RECHECK_HOURS : RECHECK_HOURS} hours`}::interval)`,
       ),
     )
     // never-checked first, then oldest check
@@ -98,7 +98,7 @@ export async function sweepVerification(network: Network = "mainnet"): Promise<V
   for (const row of rows) {
     // bust the cache: the in-process one is keyed per program and this sweep is
     // the only thing that would ever be reading its own stale write
-    const v = await checkVerification(row.id, { bustCache: true });
+    const v = await checkVerification(row.id, { network, bustCache: true });
     checked++;
 
     const flipped = v.verified !== Boolean(row.verified);

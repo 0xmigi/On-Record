@@ -1,10 +1,12 @@
 import {
   OTTER_SIGNER,
+  PUBLIC_DEVNET_RPC,
   PUBLIC_MAINNET_RPC,
-  isMainnet,
+  clusterOf,
   readProgram,
   readUploads,
   rpcClient,
+  type Cluster,
   type ProgramFacts,
   type Upload,
 } from "./chain.js";
@@ -71,7 +73,7 @@ export interface Fix {
 
 export interface Report {
   programId: string;
-  cluster: "mainnet" | "other";
+  cluster: Cluster;
   /** Origin only: the URL the doctor reads through can carry an API key. */
   rpcUrl: string;
   program: ProgramFacts | null;
@@ -102,10 +104,12 @@ const slot = (n: number): string => n.toLocaleString("en-US");
 
 export async function diagnose(programId: string, opts: DoctorOptions): Promise<Report> {
   const rpc = rpcClient(opts.rpcUrl);
-  const mainnet = await isMainnet(rpc);
+  const cluster = await clusterOf(rpc);
+  // OtterSec has a verifier for mainnet and one for devnet, nothing else
+  const osec = cluster === "other" ? null : cluster;
   const report: Report = {
     programId,
-    cluster: mainnet ? "mainnet" : "other",
+    cluster,
     rpcUrl: rpcOrigin(opts.rpcUrl),
     program: null,
     authorityKind: null,
@@ -129,22 +133,22 @@ export async function diagnose(programId: string, opts: DoctorOptions): Promise<
 
   const [uploads, status, records, auth] = await Promise.all([
     readUploads(rpc, programId),
-    mainnet ? osecStatus(programId) : Promise.resolve(null),
-    mainnet ? osecStatusAll(programId) : Promise.resolve(null),
+    osec ? osecStatus(programId, osec) : Promise.resolve(null),
+    osec ? osecStatusAll(programId, osec) : Promise.resolve(null),
     identifyAuthority(rpc, p.authority, p.programData),
   ]);
   report.osec = status;
   report.records = records;
   report.authorityKind = auth;
-  if (!mainnet) {
+  if (!osec) {
     report.notes.push(
-      "OtterSec's remote verifier, the source of explorer badges, only covers mainnet. On this cluster you can still compare a local build with `solana-verify verify-from-repo`.",
+      "OtterSec's remote verifier, the source of explorer badges, only covers mainnet and devnet. On this cluster you can still compare a local build with `solana-verify verify-from-repo`.",
     );
   } else if (!status || !records) {
     report.notes.push("OtterSec's API could not be reached, so build results are unknown.");
   }
 
-  const cmd = commands(programId, printableRpc(opts.rpcUrl, mainnet), p.authority, auth);
+  const cmd = commands(programId, printableRpc(opts.rpcUrl, cluster), p.authority, auth, cluster);
 
   // -- already verified ------------------------------------------------------
   if (status?.is_verified && status.on_chain_hash === p.hash) {
@@ -180,7 +184,7 @@ export async function diagnose(programId: string, opts: DoctorOptions): Promise<
       : "Nobody has uploaded a verification recipe for this program.";
     const source = p.securityTxt?.sourceCode;
     if (source) report.notes.push(`The program's own security.txt names its source: ${source}`);
-    report.fixes = mainnetOnly(report, firstTimeFixes(cmd, source ?? closed[0]?.repo_url ?? null, p.authority));
+    report.fixes = servedOnly(report, firstTimeFixes(cmd, source ?? closed[0]?.repo_url ?? null, p.authority));
     if (cmd.proposals) report.notes.push(SQUADS_CLI_NOTE);
     return report;
   }
@@ -302,14 +306,14 @@ export async function diagnose(programId: string, opts: DoctorOptions): Promise<
   report.primary = primary.i;
   if (report.status !== "verified-older-build") report.status = "not-verified";
   explain(report, primary.r, p, cmd);
-  report.fixes = mainnetOnly(report, report.fixes);
+  report.fixes = servedOnly(report, report.fixes);
   return report;
 }
 
-/** OtterSec's remote builder only serves mainnet, so off mainnet the
- *  submit-job steps are dead ends. */
-function mainnetOnly(report: Report, fixes: Fix[]): Fix[] {
-  return report.cluster === "mainnet" ? fixes : fixes.filter((f) => !f.command?.startsWith("solana-verify remote"));
+/** OtterSec's remote builder only serves mainnet and devnet, so anywhere else
+ *  the submit-job steps are dead ends. */
+function servedOnly(report: Report, fixes: Fix[]): Fix[] {
+  return report.cluster !== "other" ? fixes : fixes.filter((f) => !f.command?.startsWith("solana-verify remote"));
 }
 
 function explain(report: Report, r: UploadReport, p: ProgramFacts, cmd: Commands): void {
@@ -396,10 +400,10 @@ function explain(report: Report, r: UploadReport, p: ProgramFacts, cmd: Commands
       break;
     default:
       report.diagnosis =
-        report.cluster === "mainnet"
+        report.cluster !== "other"
           ? "Every check passes but OtterSec doesn't show the program as verified. The build may still be running; check again later."
           : "The recipe describes the current deploy and its source is reachable.";
-      report.fixes = report.cluster === "mainnet" ? [{ text: "If it doesn't clear up, re-queue the build:", command: cmd.submitJob(u.signer) }] : [];
+      report.fixes = report.cluster !== "other" ? [{ text: "If it doesn't clear up, re-queue the build:", command: cmd.submitJob(u.signer) }] : [];
   }
 }
 
@@ -415,7 +419,7 @@ interface Commands {
   deploy(library: string): Fix[];
 }
 
-function commands(programId: string, rpcUrl: string, authority: string | null, auth: AuthorityKind): Commands {
+function commands(programId: string, rpcUrl: string, authority: string | null, auth: AuthorityKind, cluster: Cluster): Commands {
   const proposals = auth.kind === "squads" || auth.kind === "program";
   const verifyFromRepo = (u: Upload, commit: string) =>
     ["solana-verify verify-from-repo", `-u ${rpcUrl}`, `--program-id ${programId}`, repoUrl(u.gitUrl), `--commit-hash ${commit}`, ...u.args].join(" ");
@@ -430,7 +434,7 @@ function commands(programId: string, rpcUrl: string, authority: string | null, a
   return {
     proposals,
     verifyFromRepo,
-    submitJob: (uploader) => `solana-verify remote submit-job --program-id ${programId} --uploader ${uploader}`,
+    submitJob: (uploader) => `solana-verify remote submit-job ${cluster === "devnet" ? "-u devnet " : ""}--program-id ${programId} --uploader ${uploader}`,
     upload: (u, commit, lead) => {
       if (!proposals) {
         const signer = authority ? "signed by the upgrade authority" : "the program is immutable, so there's no upgrade authority to sign it";
@@ -478,10 +482,10 @@ function commands(programId: string, rpcUrl: string, authority: string | null, a
 
 /** The RPC URL the fix commands print. The one the doctor reads through can
  *  carry an API key (the server's Helius URL does) and the commands end up on
- *  public pages, so mainnet prints the public endpoint and anything else keeps
- *  only its origin. */
-function printableRpc(rpcUrl: string, mainnet: boolean): string {
-  return mainnet ? PUBLIC_MAINNET_RPC : rpcOrigin(rpcUrl);
+ *  public pages, so mainnet and devnet print their public endpoints and anything
+ *  else keeps only its origin. */
+function printableRpc(rpcUrl: string, cluster: Cluster): string {
+  return cluster === "mainnet" ? PUBLIC_MAINNET_RPC : cluster === "devnet" ? PUBLIC_DEVNET_RPC : rpcOrigin(rpcUrl);
 }
 
 function rpcOrigin(rpcUrl: string): string {

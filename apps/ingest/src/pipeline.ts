@@ -313,10 +313,10 @@ export async function identifyStage(eventId: string): Promise<void> {
     await db.update(schema.events).set({ type: "extend" }).where(eq(schema.events.id, eventId));
   }
 
-  // verified builds are a mainnet registry concept — skip the API call on devnet
+  // each cluster has its own OtterSec verifier; ask the one this event is on
   const verification =
-    programId && network !== "devnet"
-      ? await checkVerification(programId, { bustCache: event.type === "upgrade" && !extendOnly })
+    programId
+      ? await checkVerification(programId, { network, bustCache: event.type === "upgrade" && !extendOnly })
       : { verified: false, repoUrl: null, commit: null, hash: null };
   // OtterSec can still say "verified" in the moments after an upgrade, about
   // the bytes it replaced; its build hash says which bytes it means
@@ -416,10 +416,14 @@ export async function identifyStage(eventId: string): Promise<void> {
     multisig,
   };
 
-  await saveEnrichment(eventId, enrichment, "identified");
+  // The stage moves only once the subject is written. Moving it first meant a
+  // failed write was never retried: the next tick resumed at classify, scored
+  // the event and called it done, with no subject behind it.
+  await saveEnrichment(eventId, enrichment, "fingerprinted");
   if (programId) {
     await upsertSubject(event, enrichment, extendOnly ? { lastCodeChangeAt: rec?.lastCodeChangeAt ?? null } : {});
   }
+  await saveEnrichment(eventId, enrichment, "identified");
 
   await enqueue("classify", { eventId });
   log.info({ eventId, ms: Date.now() - start, entity: enrichment.identity.entityName, outcome: "ok" }, "done");
@@ -565,7 +569,7 @@ async function upsertSubject(
         ...values,
         ...(extend
           ? {
-              lastEventAt: sql`coalesce(${opts.lastCodeChangeAt ?? null}::timestamptz, ${schema.subjects.lastEventAt}, ${when}::timestamptz)`,
+              lastEventAt: sql`coalesce(${opts.lastCodeChangeAt?.toISOString() ?? null}::timestamptz, ${schema.subjects.lastEventAt}, ${when?.toISOString() ?? null}::timestamptz)`,
             }
           : {}),
         // never un-name a subject the operator or registry already named

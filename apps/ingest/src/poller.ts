@@ -210,11 +210,24 @@ export async function pollDeploys(opts: PollOptions): Promise<PollResult> {
   return { fresh: fresh.length, ingested, sinceSlot, currentSlot };
 }
 
+/** One program, outside a poll tick: the same event key and stages, so the next
+ *  tick that reaches its slot finds it already done. */
+export async function ingestProgram(
+  network: Network,
+  type: ChainEventType,
+  programId: string,
+  header: { programDataAddress: string; deployedSlot: number; upgradeAuthority: string | null },
+  blockTime: Date,
+): Promise<void> {
+  const rec = await recordEvent(network, type, programId, header, blockTime);
+  await driveEvent(rec.eventId, rec.stage);
+}
+
 /** Drive an event through its remaining stages, mirroring the queue path: each
  *  stage advances pipelineStage; terminal stages stop the walk. Resuming from a
  *  half-finished prior tick starts at the stage actually reached, so completed
  *  stages (and their bucket bumps) never re-run. */
-async function driveEvent(eventId: string, stage: string): Promise<void> {
+export async function driveEvent(eventId: string, stage: string): Promise<void> {
   for (let hops = 0; hops < 6; hops++) {
     if (TERMINAL_STAGES.has(stage)) return;
     if (stage === "ingested") await fingerprintStage(eventId);

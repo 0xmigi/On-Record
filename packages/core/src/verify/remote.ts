@@ -9,7 +9,12 @@
 // uploader, so records are matched on signer AND commit.
 // ---------------------------------------------------------------------------
 
-const OSEC = "https://verify.osec.io";
+/** OtterSec runs one verifier per cluster, same API. The devnet one is what
+ *  solana-verify 0.6+ talks to with `-u devnet`; its load balancer refuses
+ *  requests that send no User-Agent. */
+export const OSEC_URL = { mainnet: "https://verify.osec.io", devnet: "https://verify-devnet.osec.io" } as const;
+export type OsecNetwork = keyof typeof OSEC_URL;
+export const OSEC_HEADERS = { accept: "application/json", "user-agent": "onrecord" };
 
 export interface OsecRecord {
   signer?: string;
@@ -26,7 +31,7 @@ export interface OsecRecord {
 
 async function getJson<T>(url: string): Promise<T | null> {
   try {
-    const res = await fetch(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(20_000) });
+    const res = await fetch(url, { headers: OSEC_HEADERS, signal: AbortSignal.timeout(20_000) });
     if (!res.ok) return null;
     return (await res.json()) as T;
   } catch {
@@ -35,12 +40,12 @@ async function getJson<T>(url: string): Promise<T | null> {
 }
 
 /** null = the API could not be reached, which is not the same as "no record". */
-export async function osecStatus(programId: string): Promise<OsecRecord | null> {
-  return getJson<OsecRecord>(`${OSEC}/status/${programId}`);
+export async function osecStatus(programId: string, network: OsecNetwork = "mainnet"): Promise<OsecRecord | null> {
+  return getJson<OsecRecord>(`${OSEC_URL[network]}/status/${programId}`);
 }
 
-export async function osecStatusAll(programId: string): Promise<OsecRecord[] | null> {
-  const records = await getJson<OsecRecord[]>(`${OSEC}/status-all/${programId}`);
+export async function osecStatusAll(programId: string, network: OsecNetwork = "mainnet"): Promise<OsecRecord[] | null> {
+  const records = await getJson<OsecRecord[]>(`${OSEC_URL[network]}/status-all/${programId}`);
   return Array.isArray(records) ? records : null;
 }
 

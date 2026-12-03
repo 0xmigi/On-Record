@@ -14,6 +14,7 @@ import { sweepLanguage } from "./language.js";
 import { sweepGithubLinks } from "./github-links.js";
 import { sweepAlerts } from "./alerts.js";
 import { sweepAuthority } from "./authority-sweep.js";
+import { sweepDevnetRecipes, sweepDropped } from "./recover.js";
 
 // ---------------------------------------------------------------------------
 // Scheduled work (SPEC §10): TVL refresh (6h), a live funnel snapshot (15m),
@@ -72,6 +73,19 @@ export function startCron(): void {
     // then breaks that happened before identify was watching for them
     await sweepVerificationHistory("mainnet");
   });
+  // devnet has its own OtterSec verifier (solana-verify 0.6+). One registry
+  // read plus a status read per listed program; no RPC.
+  every(Number(process.env.VERIFY_DEVNET_INTERVAL_MS ?? 30 * 60_000), "verify-sweep-devnet", async () => {
+    await sweepVerification("devnet");
+  });
+  // programs the poller saw but the record doesn't hold, then devnet programs
+  // with a verification recipe that predate devnet polling (recover.ts)
+  every(Number(process.env.RECOVER_INTERVAL_MS ?? 6 * 3_600_000), "recover-sweep", async () => {
+    await sweepDropped("mainnet");
+    await sweepDropped("devnet");
+    await sweepDevnetRecipes();
+  });
+
   // the query bot: answer mentions on X with what the record holds. Off unless
   // X_BOT_MODE says otherwise, and `draft` (compose, wait for approval) rather
   // than `live` until Ash has read a few of them. Costs a database query per

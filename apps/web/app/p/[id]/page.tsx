@@ -302,7 +302,9 @@ export default async function ProgramDossierPage({
   // Verified NOW, by the same live answer the record table uses. The stored
   // flag only changes when a sweep re-reads it, so after an authority handoff
   // it can still say verified while explorers (and the table) say not.
-  const liveV = verification?.current && verification.current.status !== "unreadable" ? verification.current : null;
+  // A devnet record reads the stored devnet flag: the live answer is mainnet's.
+  const devnetRecord = program.network === "devnet";
+  const liveV = !devnetRecord && verification?.current && verification.current.status !== "unreadable" ? verification.current : null;
   const verifiedNow = liveV ? liveV.status === "verified" : !!program.verified;
   // OtterSec reproduced the deployed bytes, but under a key that no longer
   // holds upgrade rights
@@ -440,17 +442,18 @@ export default async function ProgramDossierPage({
     {
       k: "verified",
       tip: otterMatched
-        ? `OtterSec rebuilt the ${vbuild?.sourcePublic === false ? "source published at the time" : "published source"} and got exactly the deployed bytes.${vbuild ? ` ${buildTip(vbuild)}` : ""} ${NOT_ENDORSED}`
+        ? `OtterSec rebuilt the ${vbuild?.sourcePublic === false ? "source published at the time" : "published source"} and got exactly the ${devnetRecord ? "devnet" : "deployed"} bytes.${vbuild ? ` ${buildTip(vbuild)}` : ""} ${NOT_ENDORSED}`
         : handedOff
           ? `OtterSec rebuilt ${handedOff.repoUrl?.match(/github\.com\/([^/]+\/[^/#?]+)/)?.[1] ?? handedOff.repoUrl ?? "the published source"}${handedOff.commit ? ` @ ${handedOff.commit.slice(0, 7)}` : ""} and got exactly the deployed bytes, signed by ${handedOff.signedBy ? truncateAddress(handedOff.signedBy) : "an earlier key"}. Upgrade rights have since moved to a key that hasn't signed it, so explorers show not verified. The record below shows where.`
         : rebuild
           ? `On Record rebuilt ${rebuild.repo.replace("https://github.com/", "")} @ ${rebuild.commit.slice(0, 7)} with Solana ${rebuild.solana} and got exactly the deployed bytes.${vcur && OTTER_SHORT[vcur.status] ? ` OtterSec: ${OTTER_SHORT[vcur.status]}` : ""} ${NOT_ENDORSED}`
-          : !onMainnet
-            ? "OtterSec's verifier only covers mainnet."
+          : devnetRecord
+            ? "Not verified on OtterSec's devnet verifier. Says nothing about mainnet."
             : (vcur?.diagnosis ?? "No verified build on record."),
       v: otterMatched ? (
         <>
           <span className="vfy-yes">✓ OtterSec</span>
+          {devnetRecord ? <span className="ov-note">devnet</span> : null}
           {/* only what's unusual: the source gone (a warning) outranks a custom
               image (a fact: Lean programs can't verify any other way) */}
           {vbuild?.sourcePublic === false ? (
@@ -465,8 +468,6 @@ export default async function ProgramDossierPage({
         <Link className="vfy-or" href={`/p/${id}/rebuild`} prefetch={false}>
           ✓ On Record
         </Link>
-      ) : !onMainnet ? (
-        <span className="cell-dim">not checked</span>
       ) : (
         <span className="cell-dim">no</span>
       ),
@@ -1087,7 +1088,7 @@ export default async function ProgramDossierPage({
                 <span className="dossier-title-unknown">Unidentified program</span>
               )}
               {verifiedNow ? (
-                <VerifiedBadge size={19} />
+                <VerifiedBadge size={19} network={program.network} />
               ) : rebuild ? (
                 <Link
                   href={`/p/${id}/rebuild`}

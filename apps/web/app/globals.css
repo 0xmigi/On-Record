@@ -2459,6 +2459,18 @@ a.copy-addr-text:hover {
 .verified-badge-onrecord .verified-badge-disc {
   fill: #e07a1f;
 }
+/* outlined: verified on devnet, which says nothing about mainnet */
+.verified-badge-devnet {
+  overflow: visible;
+}
+.verified-badge-devnet .verified-badge-disc {
+  fill: none;
+  stroke: var(--green);
+  stroke-width: 2;
+}
+.verified-badge-devnet .verified-badge-check {
+  stroke: var(--green);
+}
 .verified-badge-link,
 .verified-badge-tip {
   display: inline-flex;

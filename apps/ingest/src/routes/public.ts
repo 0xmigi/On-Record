@@ -43,6 +43,7 @@ import { buildGithubAccount } from "../github-account.js";
 import { edgesFor } from "../refs.js";
 import { composeReply } from "../reply.js";
 import { renderCardFor } from "../card.js";
+import { addFromDevnet } from "../on-demand.js";
 import { getVerificationView } from "../verification-view.js";
 import { refreshDossier } from "../revalidate.js";
 import { isSyntheticSignature } from "../timeline.js";
@@ -819,13 +820,28 @@ export function registerPublicRoutes(app: FastifyInstance): void {
   // that check lands, the page is rebuilt, or it would keep its label-less
   // render for its whole cache window (a day): every page first visited right
   // after a deploy did, until 30 Nov.
-  app.get<{ Params: { id: string } }>("/api/programs/:id/verification", async (req, reply) => {
+  //
+  // Mainnet by default. ?network=own answers for the cluster the program's
+  // record is on, which is how the /verification guide checks a devnet program.
+  app.get<{ Params: { id: string }; Querystring: { network?: string } }>("/api/programs/:id/verification", async (req, reply) => {
     const rows = await db
-      .select({ id: schema.subjects.id })
+      .select({ id: schema.subjects.id, network: schema.subjects.network })
       .from(schema.subjects)
       .where(eq(schema.subjects.id, req.params.id));
-    if (!rows[0]) return reply.code(404).send({ error: "unknown program" });
-    const check = getVerificationView(req.params.id);
+    if (!rows[0]) {
+      if (req.query.network !== "own") return reply.code(404).send({ error: "unknown program" });
+      // the guide asking about something not on record: it may have just been
+      // deployed to devnet (on-demand.ts). The guide asks again once it's added.
+      const added = await Promise.race([
+        addFromDevnet(req.params.id),
+        new Promise<"adding">((r) => setTimeout(() => r("adding"), VERIFY_DEADLINE_MS)),
+      ]);
+      if (added === "none") return reply.code(404).send({ error: "unknown program" });
+      if (added === "busy") return reply.code(503).header("retry-after", "60").send({ error: "too busy to add it now" });
+      return reply.code(503).header("retry-after", "5").send({ error: "adding" });
+    }
+    const network: Network = req.query.network === "own" && rows[0].network === "devnet" ? "devnet" : "mainnet";
+    const check = getVerificationView(req.params.id, network);
     const view = await Promise.race([
       check,
       new Promise<undefined>((r) => setTimeout(() => r(undefined), VERIFY_DEADLINE_MS)),

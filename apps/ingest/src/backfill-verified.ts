@@ -7,6 +7,8 @@ import {
   getProgramDataAddress,
   getAccountBytes,
   parseProgramDataHeader,
+  OSEC_HEADERS,
+  OSEC_URL,
   type Network,
 } from "@onrecord/core";
 import { recordDeploy } from "./backfill.js";
@@ -28,7 +30,6 @@ import { fingerprintStage, identifyStage, classifyStage, scoreStage } from "./pi
 // appear in the "new deploys" window; they're old by definition.
 // ---------------------------------------------------------------------------
 
-const OSEC_LIST = "https://verify.osec.io/verified-programs";
 const SLOTS_PER_SECOND = 2.5;
 
 interface VerifiedListPage {
@@ -38,16 +39,14 @@ interface VerifiedListPage {
 
 /** Page through the OtterSec verified-programs registry, collecting every
  *  verified program id (deduped). */
-export async function fetchVerifiedProgramIds(): Promise<string[]> {
+export async function fetchVerifiedProgramIds(network: Network = "mainnet"): Promise<string[]> {
   const ids = new Set<string>();
   let page = 1;
   let totalPages = 1;
   do {
     // pagination is PATH-based (/verified-programs/{page}); the ?page= query
     // param is silently ignored and always returns page 1.
-    const res = await fetch(`${OSEC_LIST}/${page}`, {
-      headers: { accept: "application/json" },
-    });
+    const res = await fetch(`${OSEC_URL[network]}/verified-programs/${page}`, { headers: OSEC_HEADERS });
     if (!res.ok) throw new Error(`osec verified-programs page ${page}: HTTP ${res.status}`);
     const json = (await res.json()) as VerifiedListPage;
     for (const id of json.verified_programs ?? []) ids.add(id);
@@ -73,7 +72,7 @@ export async function runVerifiedBackfill(
   process.env.INLINE_PIPELINE = "1"; // stages run in sequence, no Redis
   const network = opts.network ?? "mainnet";
 
-  const all = await fetchVerifiedProgramIds();
+  const all = await fetchVerifiedProgramIds(network);
   const targets = opts.max ? all.slice(0, opts.max) : all;
   const currentSlot = await getSlot(network);
   logger.info(

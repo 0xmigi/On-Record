@@ -1,4 +1,4 @@
-import { logger } from "@onrecord/core";
+import { logger, OSEC_HEADERS, OSEC_URL, type Network } from "@onrecord/core";
 
 // ---------------------------------------------------------------------------
 // Verified-builds check via the OtterSec API (SPEC §2). "Verified" means the
@@ -32,16 +32,19 @@ interface OtterSecResponse {
 
 export async function checkVerification(
   programId: string,
-  opts: { bustCache?: boolean } = {},
+  opts: { bustCache?: boolean; network?: Network } = {},
 ): Promise<Verification> {
-  const hit = cache.get(programId);
+  const network = opts.network ?? "mainnet";
+  // one address can hold different code on each cluster
+  const key = `${network}:${programId}`;
+  const hit = cache.get(key);
   if (hit && !opts.bustCache && Date.now() - hit.at < CACHE_MS) return hit.value;
 
   let value: Verification = { verified: false, repoUrl: null, commit: null, hash: null };
   try {
     const res = await fetch(
-      `https://verify.osec.io/status/${encodeURIComponent(programId)}`,
-      { headers: { accept: "application/json" }, signal: AbortSignal.timeout(10_000) },
+      `${OSEC_URL[network]}/status/${encodeURIComponent(programId)}`,
+      { headers: OSEC_HEADERS, signal: AbortSignal.timeout(10_000) },
     );
     if (res.ok) {
       const json = (await res.json()) as OtterSecResponse;
@@ -62,7 +65,7 @@ export async function checkVerification(
     logger.warn({ programId, err: String(err) }, "verification check failed");
     return value;
   }
-  cache.set(programId, { value, at: Date.now() });
+  cache.set(key, { value, at: Date.now() });
   return value;
 }
 

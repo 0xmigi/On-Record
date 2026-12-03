@@ -44,7 +44,8 @@ export {
 export { versionLabels, type VersionLabel, type VersionLabels } from "./verify/labels.js";
 export { buildImageOf, type BuildImage, type ImageKind } from "./verify/image.js";
 export { MAX_TX_VERSION, readProgram, rpcClient, b58encode, type Rpc } from "./verify/chain.js";
-export { osecStatusAll, type OsecRecord } from "./verify/remote.js";
+export { isAddress } from "./verify/chain.js";
+export { osecStatusAll, OSEC_URL, OSEC_HEADERS, type OsecRecord } from "./verify/remote.js";
 export { checkGithubLink, type GithubLinkCheck, type LinkReason, type PreviousLink } from "./verify/github-link.js";
 export { githubApi } from "./verify/github-api.js";
 export { accountsOf, programsOf, saveGithubLink, type LinkedAccount } from "./verify/github-link-store.js";

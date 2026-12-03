@@ -15,7 +15,9 @@ export const OTTER_VERIFY_PROGRAM = "verifycLy8mB96wd9wqq3WDXQwM4oU6r42Th37Db9fC
  *  (solana-verify's `OTTER_SIGNER`). */
 export const OTTER_SIGNER = "9VWiUUhgNoRwTH5NVehYJEDwcotwYX3VgW4MChiHPAqU";
 export const MAINNET_GENESIS = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
+export const DEVNET_GENESIS = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
 export const PUBLIC_MAINNET_RPC = "https://api.mainnet-beta.solana.com";
+export const PUBLIC_DEVNET_RPC = "https://api.devnet.solana.com";
 
 /** `maxSupportedTransactionVersion` for every getTransaction. Transaction v1
  *  (SIMD-0385) is live on mainnet from slot 447,120,000 (15 Sep 2026) and was
@@ -320,6 +322,10 @@ async function uploadAccounts(rpc: Rpc, programId: string): Promise<RawAccount[]
   return pages ?? (await rpc<RawAccount[]>("getProgramAccounts", [OTTER_VERIFY_PROGRAM, config]));
 }
 
-export async function isMainnet(rpc: Rpc): Promise<boolean> {
-  return (await rpc<string>("getGenesisHash", [])) === MAINNET_GENESIS;
+export type Cluster = "mainnet" | "devnet" | "other";
+
+/** Which cluster an RPC serves, by its genesis hash. */
+export async function clusterOf(rpc: Rpc): Promise<Cluster> {
+  const genesis = await rpc<string>("getGenesisHash", []);
+  return genesis === MAINNET_GENESIS ? "mainnet" : genesis === DEVNET_GENESIS ? "devnet" : "other";
 }

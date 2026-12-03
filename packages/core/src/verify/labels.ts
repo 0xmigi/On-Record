@@ -74,7 +74,7 @@ export function versionLabels(report: Report, now = Date.now()): VersionLabels {
   // can match while the status explorers read says not verified (seen when
   // the uploader isn't the current authority).
   const p = report.program;
-  if (!p || report.cluster !== "mainnet") return labels;
+  if (!p || report.cluster === "other") return labels;
   if (report.status === "verified" && report.osec) {
     labels[p.hash] = {
       state: "verified",

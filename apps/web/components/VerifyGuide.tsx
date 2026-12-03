@@ -145,6 +145,9 @@ function steps(d: GuideData, siblingSquads: Squads | null): StepDef[] {
   const signer = signerOf(p, siblingSquads);
   const src = sourceOf(p);
   const repo = src ?? "https://github.com/<owner>/<repo>";
+  const devnet = p.network === "devnet";
+  // the cluster every command runs against; solana and solana-verify read it alike
+  const u = devnet ? "-ud" : "-um";
   const auth = p.authority ? short(p.authority) : "—";
   const lastCommit = r.before?.commit ? r.before.commit.slice(0, 7) : null;
   const ms = p.multisig?.threshold ? p.multisig : null;
@@ -199,7 +202,8 @@ function steps(d: GuideData, siblingSquads: Squads | null): StepDef[] {
           "Requires Docker and solana-verify. Build from the commit that gets deployed.",
           "Repos with several programs: add --library-name with this program's crate.",
         ],
-        commands: ["cargo install solana-verify", "solana-verify build"],
+        // devnet needs 0.6.1: the first release that can reach OtterSec's devnet verifier
+        commands: [devnet ? "cargo install solana-verify@0.6.1" : "cargo install solana-verify", "solana-verify build"],
         when: "a rebuild in the container matches the bytes on chain",
       };
 
@@ -223,10 +227,10 @@ function steps(d: GuideData, siblingSquads: Squads | null): StepDef[] {
           : [lean ? "Deployed from the build lean-verify check matched, signed by the upgrade authority." : "Deployed from target/deploy, signed by the upgrade authority."],
     commands:
       signer.kind === "wallet"
-        ? [`solana program deploy -um --program-id ${p.id} ${lean ? "<program>.so" : "target/deploy/<program>.so"}`]
+        ? [`solana program deploy ${u} --program-id ${p.id} ${lean ? "<program>.so" : "target/deploy/<program>.so"}`]
         : [
-            `solana program write-buffer -um ${lean ? "<program>.so" : "target/deploy/<program>.so"}`,
-            `solana program set-buffer-authority -um <buffer> --new-buffer-authority ${p.authority ?? "<vault>"}`,
+            `solana program write-buffer ${u} ${lean ? "<program>.so" : "target/deploy/<program>.so"}`,
+            `solana program set-buffer-authority ${u} <buffer> --new-buffer-authority ${p.authority ?? "<vault>"}`,
           ],
     when: "the program on chain is exactly the container's build",
   };
@@ -247,7 +251,9 @@ function steps(d: GuideData, siblingSquads: Squads | null): StepDef[] {
         : "none declared",
     href: !r.recipeRepoGone && src && p.sourcePublic !== false ? src : undefined,
     how: [
-      "Pushed before the recipe is uploaded: OtterSec builds the moment it lands.",
+      devnet
+        ? "Pushed before the recipe is uploaded: OtterSec builds from the public repo."
+        : "Pushed before the recipe is uploaded: OtterSec builds the moment it lands.",
       lean
         ? "verify/ committed with it: the verifier finds the program by its Cargo files."
         : "Cargo.lock committed at the root; declare_id! set to this program's address.",
@@ -278,12 +284,16 @@ function steps(d: GuideData, siblingSquads: Squads | null): StepDef[] {
       signer.kind === "squads"
         ? "Signed by the vault: exported as a transaction, imported in Squads (Transaction Builder, Import), approved and executed."
         : "Run from the deployed commit, signed by the upgrade authority.",
+      ...(devnet ? ["If OtterSec hasn't built it yet, the last command asks for the build."] : []),
       ...(lean ? ["The recipe names the Lean Verify image by its digest, which lean-verify check prints; OtterSec rebuilds in that image."] : []),
     ],
     commands: [
       signer.kind === "squads"
-        ? `solana-verify export-pda-tx -um ${repo} --program-id ${p.id} --uploader ${p.authority ?? "<vault>"} --commit-hash <commit>${leanArgs}`
-        : `solana-verify verify-from-repo -um --program-id ${p.id} ${repo} --commit-hash <commit>${leanArgs}`,
+        ? `solana-verify export-pda-tx ${u} ${repo} --program-id ${p.id} --uploader ${p.authority ?? "<vault>"} --commit-hash <commit>${leanArgs}`
+        : `solana-verify verify-from-repo ${u} --program-id ${p.id} ${repo} --commit-hash <commit>${leanArgs}`,
+      // mainnet only needs the upload: OtterSec watches the chain. On devnet most
+      // uploads had no OtterSec build (3 Dec 2026), so the submit is offered there.
+      ...(devnet ? [`solana-verify remote submit-job -ud --program-id ${p.id} --uploader ${p.authority ?? "<uploader>"}`] : []),
     ],
     when: "OtterSec's rebuild of the recipe matches the chain",
   };
@@ -410,11 +420,11 @@ export function VerifyGuide({
     </div>
   ) : null;
 
-  if (p.network !== "mainnet" || p.closed) {
+  if (p.closed) {
     return (
       <div className="vguide">
         {head}
-        <p className="vguide-off">{p.closed ? "Closed" : "Devnet · OtterSec verifies mainnet only"}</p>
+        <p className="vguide-off">Closed</p>
       </div>
     );
   }
@@ -445,7 +455,7 @@ export function VerifyGuide({
       {head}
       <div className="vguide-progress">
         <p className={`vguide-count ${r.verified ? "vguide-count-done" : ""}`}>
-          {r.verified ? "✓ Verified" : `${done} of ${list.length} steps done`}
+          {r.verified ? (p.network === "devnet" ? "✓ Verified on devnet" : "✓ Verified") : `${done} of ${list.length} steps done`}
         </p>
         <div className="vguide-bar" aria-hidden>
           {list.map((s, i) => (

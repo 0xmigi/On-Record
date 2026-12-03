@@ -491,7 +491,7 @@ export async function buildDossier(programId: string, opts: DossierOptions = {})
   out.push(fact("Repo", facts.repoUrlDead ? `${row.repoUrl} (DEAD — 404s)` : row.repoUrl, "declared or found; liveness checked"));
   out.push(fact("Website", facts.website, "security.txt or bytecode strings"));
   out.push(fact("Social", facts.social, "security.txt or bytecode strings"));
-  out.push(fact("Verified build", row.verified ? "yes" : "no", "OtterSec/osec verify lookup"));
+  out.push(fact("Verified build", row.verified ? (row.network === "devnet" ? "yes, on devnet" : "yes") : "no", `OtterSec ${row.network === "devnet" ? "devnet " : ""}verify lookup`));
   if (facts.securityTxt) {
     const s = facts.securityTxt as Record<string, unknown>;
     out.push(

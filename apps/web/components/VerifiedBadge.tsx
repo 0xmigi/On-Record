@@ -7,26 +7,32 @@
  *
  *  Kept as one component so the radar row and the dossier header cannot drift
  *  apart on what "verified" looks like. `issuer="onrecord"` is the same badge
- *  in orange, for builds On Record rebuilt itself rather than OtterSec. */
+ *  in orange, for builds On Record rebuilt itself rather than OtterSec.
+ *  `network="devnet"` is an outline, never the solid mark: it says nothing
+ *  about what runs on mainnet. */
 export function VerifiedBadge({
   size = 14,
-  title = "Verified build — the on-chain bytecode reproduces from public source",
   issuer = "ottersec",
+  network = "mainnet",
+  title = network === "devnet"
+    ? "Verified on devnet — the devnet bytecode reproduces from public source"
+    : "Verified build — the on-chain bytecode reproduces from public source",
 }: {
   size?: number;
   /** null when a wrapper shows its own tooltip — an svg <title> would pop the
    *  browser's native one on top of it */
   title?: string | null;
   issuer?: "ottersec" | "onrecord";
+  network?: "mainnet" | "devnet";
 }) {
   return (
     <svg
-      className={issuer === "onrecord" ? "verified-badge verified-badge-onrecord" : "verified-badge"}
+      className={`verified-badge${issuer === "onrecord" ? " verified-badge-onrecord" : ""}${network === "devnet" ? " verified-badge-devnet" : ""}`}
       width={size}
       height={size}
       viewBox="0 0 24 24"
       role="img"
-      aria-label="Verified build"
+      aria-label={network === "devnet" ? "Verified on devnet" : "Verified build"}
       focusable="false"
     >
       {title ? <title>{title}</title> : null}

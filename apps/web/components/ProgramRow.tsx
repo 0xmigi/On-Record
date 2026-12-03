@@ -143,7 +143,7 @@ export function ProgramRow({
             <span className="radar-name">{program.name}</span>
           ) : null}
           {program.verified ? (
-            <VerifiedBadge size={13} />
+            <VerifiedBadge size={13} network={program.network} />
           ) : rebuiltForRow(program.id, program.deployedSlot) ? (
             <span className="tip verified-badge-tip" data-tip="Verified by On Record: rebuilt from public source, byte for byte">
               <VerifiedBadge size={13} issuer="onrecord" title={null} />

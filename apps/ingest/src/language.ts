@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema, logger, readLanguage, type LanguageFact } from "@onrecord/core";
 import { refreshDossier } from "./revalidate.js";
 
@@ -27,7 +27,7 @@ export async function sweepLanguage(
       and(
         eq(schema.subjects.kind, "program"),
         sql`${schema.subjects.profile}->>'framework' = 'custom'`,
-        opts.ids?.length ? sql`${schema.subjects.id} = any(${opts.ids})` : undefined,
+        opts.ids?.length ? inArray(schema.subjects.id, opts.ids) : undefined,
       ),
     );
 

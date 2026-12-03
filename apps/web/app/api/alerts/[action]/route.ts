@@ -45,16 +45,35 @@ async function publicOnGitHub(url: unknown): Promise<boolean | null> {
 
 /** One program for the /verification guide: the record (for its card, its
  *  authority and the machine its bytes say built it) plus the verify doctor's
- *  verdict, mainnet only. A cold doctor answers 503 while it keeps going, so
+ *  verdict on the cluster its record is on. A cold doctor answers 503 while it keeps going, so
  *  the guide shows "checking" and asks again. */
 async function check(id: string) {
+  // not on record yet, but live on devnet: the API is adding it, so wait for it
+  for (let i = 0; i < ADD_TRIES; i++) {
+    const r = await checkOnce(id);
+    if (r !== "adding") return r;
+    await new Promise((done) => setTimeout(done, ADD_WAIT_MS));
+  }
+  return NextResponse.json({ error: "adding this program to the record, try again shortly" }, { status: 503 });
+}
+
+const ADD_TRIES = 8;
+const ADD_WAIT_MS = 2500;
+
+async function checkOnce(id: string) {
   try {
     // both at once: the record is the slow half, the doctor answers within its deadline
     const [res, v] = await Promise.all([
       fetch(`${API_BASE}/api/programs/${id}`, { cache: "no-store" }),
-      fetch(`${API_BASE}/api/programs/${id}/verification`, { cache: "no-store" }),
+      fetch(`${API_BASE}/api/programs/${id}/verification?network=own`, { cache: "no-store" }),
     ]);
-    if (res.status === 404) return NextResponse.json({ error: "not on record" }, { status: 404 });
+    if (res.status === 404) {
+      if (v.status === 404) return NextResponse.json({ error: "not on record" }, { status: 404 });
+      if (v.ok) return "adding" as const; // added between the two reads
+      const why = (await v.json().catch(() => ({}))).error;
+      if (why === "adding" || why === "still checking") return "adding" as const;
+      return NextResponse.json({ error: "couldn't check this one, try again shortly" }, { status: 503 });
+    }
     if (!res.ok) throw new Error(String(res.status));
     const program = (await res.json()) as Record<string, unknown>;
     for (const k of HEAVY) delete program[k];
@@ -62,7 +81,7 @@ async function check(id: string) {
     program.sourcePublic = await publicOnGitHub(sec?.source_code || program.repoUrlDeclared || program.repoUrl);
     let verification: unknown = null;
     let pending = false;
-    if (program.network === "mainnet" && !program.closed) {
+    if (!program.closed) {
       if (v.ok) verification = await v.json();
       else pending = v.status === 503 && (await v.json().catch(() => ({}))).error === "still checking";
     }
@@ -75,7 +94,7 @@ async function check(id: string) {
 /** The doctor's verdict alone, for the guide to ask again while it's cold. */
 async function verdict(id: string) {
   try {
-    const v = await fetch(`${API_BASE}/api/programs/${id}/verification`, { cache: "no-store" });
+    const v = await fetch(`${API_BASE}/api/programs/${id}/verification?network=own`, { cache: "no-store" });
     if (v.ok) return NextResponse.json({ verification: await v.json(), pending: false });
     const still = v.status === 503 && (await v.json().catch(() => ({}))).error === "still checking";
     return NextResponse.json({ verification: null, pending: still });
