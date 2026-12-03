@@ -26,6 +26,7 @@ const SINCE = "2026-10-07T00:00:00Z";
 interface Dropped extends Record<string, unknown> {
   id: string;
   program_id: string;
+  stage: string;
   had_fingerprint: boolean;
   no_subject: boolean;
   graded: boolean;
@@ -36,7 +37,7 @@ export async function sweepDropped(network: Network): Promise<{ found: number; r
   const rows = (await db.execute<Dropped>(sql`
     with gone as (
       select distinct on (e.program_id)
-        e.id, e.program_id, e.created_at,
+        e.id, e.program_id, e.created_at, e.pipeline_stage as stage,
         (e.enrichment -> 'fingerprint') is not null as had_fingerprint,
         (e.enrichment -> 'classification') is not null as graded,
         (s.id is null or (e.network = 'mainnet' and s.network = 'devnet')) as no_subject
@@ -53,9 +54,11 @@ export async function sweepDropped(network: Network): Promise<{ found: number; r
           or (e.pipeline_stage = 'scored'
               and e.created_at >= ${SINCE}::timestamptz and e.created_at < now() - interval '1 hour'
               and (s.id is null or (e.network = 'mainnet' and s.network = 'devnet')))
-          -- stopped partway (a restart mid-run); the poller's own retries are over by now
+          -- stopped partway: a restart mid-run, or a failed stage on a program
+          -- that then closed (the poller only retries live ProgramData). Old
+          -- enough that the poller's own retries are over.
           or (e.pipeline_stage in ('ingested', 'fingerprinted', 'identified', 'classified')
-              and e.created_at >= ${SINCE}::timestamptz and e.created_at < now() - interval '1 day')
+              and e.created_at >= ${SINCE}::timestamptz and e.created_at < now() - (case when e.network = 'mainnet' then interval '1 hour' else interval '1 day' end))
         )
         and not exists (
           select 1 from events n
@@ -79,10 +82,10 @@ export async function sweepDropped(network: Network): Promise<{ found: number; r
     try {
       await driveEvent(r.id, stage);
       recovered++;
-      logger.info({ network, programId: r.program_id }, "recover: program put on record");
+      logger.info({ network, programId: r.program_id, was: r.stage }, "recover: program put on record");
     } catch (err) {
       await db.execute(sql`update events set pipeline_stage = 'failed_permanent' where id = ${r.id}`);
-      logger.warn({ network, programId: r.program_id, err: String(err) }, "recover: still failing");
+      logger.warn({ network, programId: r.program_id, was: r.stage, err: String(err) }, "recover: still failing");
     }
   }
   const found = rows[0]?.total ?? 0;

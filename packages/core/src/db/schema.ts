@@ -122,6 +122,8 @@ export const subjects = pgTable(
     index("subjects_multisig_address_idx")
       .on(sql`(${t.facts}->'multisig'->>'address')`)
       .where(sql`(${t.facts}->'multisig'->>'address') is not null`),
+    // programs that lost a verified build (migration 0017)
+    index("subjects_break_idx").on(t.network).where(sql`${t.facts} ? 'verificationBreak'`),
   ],
 );
 

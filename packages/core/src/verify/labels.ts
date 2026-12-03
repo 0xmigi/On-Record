@@ -88,7 +88,7 @@ export function versionLabels(report: Report, now = Date.now()): VersionLabels {
   const primary = report.primary !== null ? report.uploads[report.primary] : undefined;
   const problem = report.uploads.length ? primary?.problem ?? null : "never-submitted";
   const fresh = p.deployedAt !== null && now - Date.parse(p.deployedAt) < PENDING_WINDOW_MS;
-  // pending only for a team that has verified before: an upload exists
+  // pending only for a team that has started: an upload exists
   const pending = fresh && report.uploads.length > 0 && (problem === "stale" || problem === "never-built");
   // a build of these exact bytes that OtterSec did mark verified, just not
   // under the current authority's signature
@@ -97,7 +97,7 @@ export function versionLabels(report: Report, now = Date.now()): VersionLabels {
     ? { signedBy: match.signedBy, repoUrl: match.repoUrl, commit: match.commit, verifiedAt: match.verifiedAt }
     : undefined;
   labels[p.hash] = pending
-    ? { state: "pending", reason: "upgraded in the last day, not re-verified yet" }
+    ? { state: "pending", reason: "deployed in the last day, not verified yet" }
     : { state: "not-verified", reason: problem ? REASONS[problem] : undefined, ...(reproduced ? { reproduced } : {}) };
   return labels;
 }

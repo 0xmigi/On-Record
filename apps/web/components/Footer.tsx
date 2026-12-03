@@ -52,7 +52,7 @@ export function Footer() {
             <Mark size={18} />
             <span>on record</span>
           </Link>
-          <p className="footer-motto">Deploys and upgrades on Solana mainnet.</p>
+          <p className="footer-motto">Deploys and upgrades on Solana.</p>
           <a className="footer-credit" href="https://www.helius.dev" target="_blank" rel="noopener noreferrer">
             Powered by
             {/* the real mark + wordmark from the Helius brand kit, not ours */}

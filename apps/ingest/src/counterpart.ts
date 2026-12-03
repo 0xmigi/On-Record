@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import bs58 from "bs58";
 import {
   db,
@@ -196,7 +196,9 @@ export async function recordCounterpart(
   await db
     .update(schema.subjects)
     .set({
-      facts: { ...(subject.facts ?? {}), counterpart: probe },
+      // merged in the database: the probe takes seconds, and writing back the
+      // facts read before it undid anything stored meanwhile (a close, say)
+      facts: sql`coalesce(${schema.subjects.facts}, '{}'::jsonb) || ${JSON.stringify({ counterpart: probe })}::jsonb`,
       updatedAt: new Date(),
     })
     .where(eq(schema.subjects.id, programId));

@@ -299,15 +299,13 @@ export async function computeFromSignatures(
 
 /** Write a reading through to the program's facts. */
 export async function storeCompute(programId: string, compute: ComputeSample): Promise<void> {
-  const [row] = await db
-    .select({ facts: schema.subjects.facts })
-    .from(schema.subjects)
-    .where(and(eq(schema.subjects.id, programId), eq(schema.subjects.kind, "program")));
-  if (!row) return;
   await db
     .update(schema.subjects)
-    .set({ facts: { ...((row.facts as object) ?? {}), compute }, updatedAt: new Date() })
-    .where(eq(schema.subjects.id, programId));
+    .set({
+      facts: sql`coalesce(${schema.subjects.facts}, '{}'::jsonb) || ${JSON.stringify({ compute })}::jsonb`,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(schema.subjects.id, programId), eq(schema.subjects.kind, "program")));
 }
 
 /** Why a reading is not being returned. The distinction is the whole point: a
