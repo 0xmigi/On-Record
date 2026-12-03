@@ -19,6 +19,8 @@ import {
   type BuilderRole,
 } from "@/lib/api";
 import { dayStamp, truncateAddress } from "@/lib/format";
+import { GitHubIcon } from "@/components/ProgramRow";
+import { GithubAccountLink } from "@/components/GithubAccountLink";
 
 // A builder's profile: the person or team behind an address, read off what it
 // did on chain. Every program it deployed, controls or helps run; how it
@@ -120,6 +122,7 @@ export default async function BuilderPage({
   const s = b.summary;
   const d = b.disclosure;
   const ho = s.handedOff;
+  const github = b.github ?? [];
   const self = s.multisigs.find((m) => !m.isMember);
   const kind = self ? `Squads multisig · ${setup(self)}` : b.kind === "pda" ? "program-controlled account" : "wallet";
 
@@ -269,6 +272,17 @@ export default async function BuilderPage({
           <div className="dossier-sub">
             <CopyAddress value={b.address} display={b.address} className="dossier-id" />
             <span className="dossier-links">
+              {github.map((g) => {
+                const why = `${g.linked} of ${g.of} live programs name a repo on this account, and that repo lists the same program address as its own`;
+                return g.belongs ? (
+                  <GithubAccountLink key={g.login} owner={g.login} title={why} />
+                ) : (
+                  <a key={g.login} className="receipt-link builder-github" href={`https://github.com/${g.login}`} target="_blank" rel="noopener noreferrer" title={why}>
+                    <GitHubIcon />
+                    {g.login}
+                  </a>
+                );
+              })}
               <a className="receipt-link" href={orbAddress(b.address)} target="_blank" rel="noopener noreferrer">
                 Orb<span aria-hidden="true"> ↗</span>
               </a>

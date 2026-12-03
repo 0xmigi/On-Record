@@ -1,6 +1,7 @@
 import bs58 from "bs58";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import {
+  accountsOf,
   db,
   schema,
   isOnCurve,
@@ -12,6 +13,7 @@ import {
   type BuilderLabel,
   type BuilderRole,
 } from "@onrecord/core";
+import { accountsBehind } from "./github-owner.js";
 
 // ---------------------------------------------------------------------------
 // A wallet's profile (/b/<address>): every program it shows up in and in what
@@ -52,7 +54,7 @@ interface Involvement {
 const iso = (v: string | Date | null | undefined): string | null => (v ? new Date(v).toISOString() : null);
 const ms = (v: string | Date | null | undefined): number | null => (v ? new Date(v).getTime() : null);
 
-function kindOf(address: string): "wallet" | "pda" {
+export function kindOf(address: string): "wallet" | "pda" {
   try {
     return isOnCurve(bs58.decode(address)) ? "wallet" : "pda";
   } catch {
@@ -217,6 +219,13 @@ export async function buildBuilderProfile(
     site: count((p) => !!(p.website ?? p.social)),
   };
 
+  // --- GitHub: the accounts its live programs are proven to be from -----------
+  const mine = live.filter((e) => e.roles.some((r) => r === "deployed" || r === "controls" || r === "multisig")).map((e) => e.program.id);
+  const behind = network === "mainnet" ? accountsBehind(mine, await accountsOf(mine, network)) : { found: [], owner: null };
+  const github: ApiBuilder["github"] = behind.found.flatMap((f) =>
+    f.login ? [{ login: f.login, linked: f.linked, of: mine.length, belongs: f.id === behind.owner }] : [],
+  );
+
   // --- labels ----------------------------------------------------------------
   const n = deployed.length;
   const deployedOpen = deployed.filter((e) => !isClosed(e.program)).length;
@@ -310,6 +319,7 @@ export async function buildBuilderProfile(
       },
     },
     disclosure,
+    github,
     fundedBy: funded
       ? { funder: funded.funder, busy: funded.busy, at: iso(funded.funded_at), sol: funded.lamports != null ? Number(funded.lamports) / 1e9 : null }
       : null,

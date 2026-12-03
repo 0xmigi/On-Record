@@ -2784,6 +2784,11 @@ a.copy-addr-text:hover {
   gap: 5px;
   margin-left: 8px;
 }
+.github-account-img {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+}
 .dossier-deployer-k {
   color: var(--ink-faint);
 }
@@ -7643,6 +7648,24 @@ a.vguide-value:hover {
   opacity: 0.6;
 }
 
+.builder-github {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.builder-wallets {
+  margin-bottom: 22px;
+}
+.builder-role a {
+  color: inherit;
+}
+.builder-role .builder-github {
+  vertical-align: middle;
+}
+.builder-role .builder-github svg {
+  width: 11px;
+  height: 11px;
+}
 .builder-related {
   display: inline-flex;
   flex-wrap: wrap;

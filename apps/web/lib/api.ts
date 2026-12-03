@@ -550,6 +550,9 @@ export class ApiUnavailableError extends Error {
  *  here would quietly undo the page's cache. */
 export const DOSSIER_REVALIDATE = 86400;
 
+/** GitHub account pages: nothing refreshes them on a change, so an hour. */
+const GITHUB_REVALIDATE = 3600;
+
 /** A 404 means "not on record" only when the On Record API itself said so: its
  *  404s are JSON with an `error` string. When the service isn't running,
  *  Railway's edge answers 404 "Application not found" with
@@ -1019,6 +1022,10 @@ export interface ApiBuilder {
     devnetFirst: { programs: number; of: number };
   };
   disclosure: { of: number; named: number; securityTxt: number; repo: number; verified: number; idl: number; site: number };
+  /** GitHub accounts its live programs are linked to both ways, most first.
+   *  `belongs` marks the one account this address settles on
+   *  (apps/ingest/src/github-owner.ts). Mainnet only */
+  github?: { login: string; linked: number; of: number; belongs: boolean }[];
   fundedBy: { funder: string | null; busy: boolean; at: string | null; sol: number | null } | null;
   programs: ApiBuilderProgram[];
   programsTruncated: boolean;
@@ -1030,9 +1037,51 @@ export async function fetchBuilder(address: string, network: Network = "mainnet"
   return getJson<ApiBuilder>(`/api/builders/${encodeURIComponent(address)}${q}`, DOSSIER_REVALIDATE);
 }
 
+/** a GitHub account's page: every address and program linked to it */
+export function githubHref(login: string): string {
+  return `/b/github/${encodeURIComponent(login)}`;
+}
+
 /** the profile of an address, on the cluster the link came from */
 export function builderHref(address: string, network: Network = "mainnet"): string {
   return `/b/${address}${network === "devnet" ? "?network=devnet" : ""}`;
+}
+
+/** One GitHub account's page: /api/github/:login (apps/ingest/src/github-account.ts). */
+export interface ApiGithubAccount {
+  login: string;
+  type: "User" | "Organization";
+  firstDeployAt: string | null;
+  counts: {
+    /** linked programs, and everything else its addresses deployed or control */
+    programs: number;
+    live: number;
+    /** of the live ones */
+    linked: number;
+    verified: number;
+  };
+  addresses: {
+    address: string;
+    kind: "wallet" | "pda" | "multisig";
+    threshold: number | null;
+    members: number | null;
+    /** the Squads multisig this address is the vault of */
+    vaultOf: string | null;
+    /** live programs of this address linked to the account, of all its live ones */
+    linked: number;
+    of: number;
+  }[];
+  /** newest first, live before closed; shorter than counts.programs when cut */
+  programs: {
+    program: ApiProgram;
+    /** owner/name, when this program itself is linked */
+    repo: string | null;
+    by: { address: string; roles: BuilderRole[] }[];
+  }[];
+}
+
+export async function fetchGithubAccount(login: string): Promise<ApiGithubAccount | null> {
+  return getJson<ApiGithubAccount>(`/api/github/${encodeURIComponent(login)}`, GITHUB_REVALIDATE);
 }
 
 export async function fetchCluster(id: string): Promise<ApiCluster | null> {

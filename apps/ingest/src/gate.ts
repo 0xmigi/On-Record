@@ -88,6 +88,7 @@ export const HEAVY_ROUTES = new Set([
   "/api/programs/:id/verification",
   "/api/programs/:id/dossier.md",
   "/api/builders/:address",
+  "/api/github/:login",
   "/api/archive/:id",
   "/api/clusters/:id",
   "/api/radar",

@@ -862,6 +862,39 @@ export interface ApiBuilderProgram {
   lastAt: string | null;
 }
 
+/** One GitHub account's page: /api/github/:login (apps/ingest/src/github-account.ts). */
+export interface ApiGithubAccount {
+  login: string;
+  type: "User" | "Organization";
+  firstDeployAt: string | null;
+  counts: {
+    /** linked programs, and everything else its addresses deployed or control */
+    programs: number;
+    live: number;
+    /** of the live ones */
+    linked: number;
+    verified: number;
+  };
+  addresses: {
+    address: string;
+    kind: "wallet" | "pda" | "multisig";
+    threshold: number | null;
+    members: number | null;
+    /** the Squads multisig this address is the vault of */
+    vaultOf: string | null;
+    /** live programs of this address linked to the account, of all its live ones */
+    linked: number;
+    of: number;
+  }[];
+  /** newest first, live before closed; shorter than counts.programs when cut */
+  programs: {
+    program: ApiProgram;
+    /** owner/name, when this program itself is linked */
+    repo: string | null;
+    by: { address: string; roles: BuilderRole[] }[];
+  }[];
+}
+
 export interface ApiBuilderRelation {
   address: string;
   relation:
@@ -910,6 +943,10 @@ export interface ApiBuilder {
   /** what its still-open programs (deployed or controlled) publish */
   disclosure: { of: number; named: number; securityTxt: number; repo: number; verified: number; idl: number; site: number };
   /** where its own first SOL came from (research trail; null = not traced) */
+  /** GitHub accounts its live programs are linked to both ways, most first.
+   *  `belongs` marks the one account this address settles on
+   *  (apps/ingest/src/github-owner.ts). Mainnet only */
+  github: { login: string; linked: number; of: number; belongs: boolean }[];
   fundedBy: { funder: string | null; busy: boolean; at: string | null; sol: number | null } | null;
   programs: ApiBuilderProgram[];
   /** true when the list was capped */

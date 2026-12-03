@@ -39,6 +39,7 @@ import { archiveDetail, searchArchive, type ApiArchivedProgram } from "../archiv
 import { cachedWindowFunnel } from "../funnel.js";
 import { buildDossier } from "../dossier.js";
 import { buildBuilderProfile } from "../builder.js";
+import { buildGithubAccount } from "../github-account.js";
 import { edgesFor } from "../refs.js";
 import { composeReply } from "../reply.js";
 import { renderCardFor } from "../card.js";
@@ -226,6 +227,12 @@ async function clusterSizes(bucketIds: (string | null)[]): Promise<Map<string, n
     .from(schema.copyBuckets)
     .where(inArray(schema.copyBuckets.id, ids));
   return new Map(rows.map((r) => [r.id, r.n]));
+}
+
+/** Program rows as the API sends them, with the lineage each needs. */
+async function serializeAll(rows: (typeof schema.subjects.$inferSelect)[]) {
+  const [sizes, nearest] = await Promise.all([clusterSizes(rows.map((r) => r.bucketId)), nearestMetaFor(rows)]);
+  return rows.map((r) => serializeProgram(r, r.bucketId ? (sizes.get(r.bucketId) ?? null) : null, nearest));
 }
 
 export function registerPublicRoutes(app: FastifyInstance): void {
@@ -592,14 +599,19 @@ export function registerPublicRoutes(app: FastifyInstance): void {
       const address = req.params.address;
       if (!looksLikeProgramId(address)) return reply.code(400).send({ error: "not an address" });
       const network: Network = req.query.network === "devnet" ? "devnet" : "mainnet";
-      const profile = await buildBuilderProfile(network, address, async (rows) => {
-        const [sizes, nearest] = await Promise.all([clusterSizes(rows.map((r) => r.bucketId)), nearestMetaFor(rows)]);
-        return rows.map((r) => serializeProgram(r, r.bucketId ? (sizes.get(r.bucketId) ?? null) : null, nearest));
-      });
+      const profile = await buildBuilderProfile(network, address, serializeAll);
       if (!profile) return reply.code(404).send({ error: "nothing on record for this address" });
       return profile;
     },
   );
+
+  // --- one GitHub account: the programs and addresses proven to be its own --
+  app.get<{ Params: { login: string } }>("/api/github/:login", async (req, reply) => {
+    if (!/^[a-z\d][a-z\d_-]{0,60}$/i.test(req.params.login)) return reply.code(400).send({ error: "not a GitHub login" });
+    const account = await buildGithubAccount(req.params.login, serializeAll);
+    if (!account) return reply.code(404).send({ error: "no programs linked to this GitHub account" });
+    return account;
+  });
 
   // --- a program's full Anchor IDL (the human-readable interface) ----------
   // Both RPC-backed routes require the id to be on record: they drive metered

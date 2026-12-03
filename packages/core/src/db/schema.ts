@@ -3,6 +3,7 @@ import {
   bigint,
   primaryKey,
   boolean,
+  check,
   doublePrecision,
   index,
   integer,
@@ -723,4 +724,71 @@ export const rebuildAttempts = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [index("rebuild_attempts_program_idx").on(t.network, t.programId, t.deployedHash)],
+);
+
+// ---------------------------------------------------------------------------
+// GitHub links (migration 0016): the account each program is linked to, both
+// ways (verify/github-link.ts). Written only by saveGithubLink.
+// ---------------------------------------------------------------------------
+
+/** Keyed by GitHub's account number, since a login can be renamed and then
+ *  taken by somebody else. `login` is null once another account holds it. */
+export const githubAccounts = pgTable(
+  "github_accounts",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey(),
+    login: text("login"),
+    /** 'User' | 'Organization' */
+    type: text("type").notNull(),
+    seenAt: timestamp("seen_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [uniqueIndex("github_accounts_login_idx").on(sql`lower(${t.login})`)],
+);
+
+/** The last known answer for each program checked. */
+export const githubLinks = pgTable(
+  "github_links",
+  {
+    network: text("network").notNull(),
+    programId: text("program_id").notNull(),
+    /** 'linked' | 'not-linked' | 'unknown' (never had an answer) */
+    verdict: text("verdict").notNull(),
+    /** LinkReason in verify/github-link.ts */
+    reason: text("reason").notNull(),
+    /** set exactly when linked; a repo that failed the check names nobody */
+    accountId: bigint("account_id", { mode: "number" }).references(() => githubAccounts.id),
+    /** 'built' | 'declared' */
+    mode: text("mode"),
+    /** 'recipe' | 'recipe-last-authority' | 'security.txt' | 'pmp' */
+    pointer: text("pointer"),
+    signer: text("signer"),
+    repoId: bigint("repo_id", { mode: "number" }),
+    /** owner/name as GitHub spelled it at checkedAt */
+    repo: text("repo"),
+    commit: text("commit"),
+    claimKind: text("claim_kind"),
+    claimPath: text("claim_path"),
+    /** the controller and the bytes the answer is about; a program whose
+     *  controller or bytes differ now is due another check */
+    authority: text("authority"),
+    hash: text("hash"),
+    note: text("note"),
+    /** when the answer above was reached; null when there has been none */
+    checkedAt: timestamp("checked_at", { withTimezone: true }),
+    /** the newest try, and why it gave no answer when it didn't */
+    attemptedAt: timestamp("attempted_at", { withTimezone: true }).notNull(),
+    attemptError: text("attempt_error"),
+    /** tries in a row that gave no answer; spaces out the next one */
+    fails: integer("fails").default(0).notNull(),
+    /** what On Record held about the program at that try (apps/ingest
+     *  github-links.ts); different now = check again */
+    seen: text("seen"),
+  },
+  (t) => [
+    primaryKey({ name: "github_links_pk", columns: [t.network, t.programId] }),
+    check("github_links_named", sql`(${t.verdict} = 'linked') = (${t.accountId} is not null)`),
+    check("github_links_verdict", sql`${t.verdict} in ('linked', 'not-linked', 'unknown')`),
+    index("github_links_account_idx").on(t.accountId).where(sql`${t.accountId} is not null`),
+    index("github_links_attempted_idx").on(t.network, t.attemptedAt),
+  ],
 );

@@ -11,6 +11,7 @@ import { sweepMentions } from "./x-bot.js";
 import { syncPmpSecurity } from "./pmp-security-sync.js";
 import { sweepSourceFramework } from "./source-framework.js";
 import { sweepLanguage } from "./language.js";
+import { sweepGithubLinks } from "./github-links.js";
 import { sweepAlerts } from "./alerts.js";
 import { sweepAuthority } from "./authority-sweep.js";
 
@@ -94,6 +95,12 @@ export function startCron(): void {
   // a raw.githubusercontent.com read. No RPC.
   every(Number(process.env.LANGUAGE_INTERVAL_MS ?? 6 * 3_600_000), "language-sweep", async () => {
     await sweepLanguage();
+  });
+
+  // the GitHub account behind each program, proven both ways (github-links.ts).
+  // Plain lookups and fixed rules. No-ops without GITHUB_TOKEN.
+  every(Number(process.env.GITHUB_LINK_INTERVAL_MS ?? 10 * 60_000), "github-links", async () => {
+    await sweepGithubLinks();
   });
 
   // fast path: programs that just deployed AND have an on-chain verification
