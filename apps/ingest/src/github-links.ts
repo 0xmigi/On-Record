@@ -17,7 +17,7 @@ import {
 // ---------------------------------------------------------------------------
 // Keeps github_links current.
 //
-// Who is checked: live mainnet programs that could point at a repo at all. They
+// Who is checked: mainnet programs that could point at a repo at all. They
 // are verified, have an uploaded recipe, or carry security metadata naming
 // GitHub. Nothing else can link, so nothing else costs a request.
 //
@@ -44,33 +44,47 @@ export interface DueProgram {
   id: string;
   seen: string;
   why: "changed" | "retry" | "stale";
-  pmp: unknown;
   /** the link as last proven, null when it wasn't */
   previous: PreviousLink | null;
 }
 
+/** What a program's own security metadata names. */
+export interface Sources {
+  securityTxt: string | null;
+  pmp: string | null;
+}
+
+/** Programs whose security metadata names GitHub. It sits in `facts`, which is
+ *  large: reading it for every program takes seconds, so the whole table is
+ *  read once a day and each pass reads only what changed lately. */
+export async function githubSources(network: string, recentOnly: boolean): Promise<Map<string, Sources>> {
+  const rows = await db.execute<{ id: string; sec: string | null; pmp: unknown }>(sql`
+    select id, facts->'securityTxt'->>'source_code' as sec, facts->'pmpSecurity' as pmp
+    from subjects
+    where kind = 'program' and network = ${network}
+      ${recentOnly ? sql`and last_event_at > now() - interval '2 days'` : sql``}
+      and (facts->'securityTxt'->>'source_code' ilike '%github.com%' or (facts->'pmpSecurity')::text ilike '%github.com%')`);
+  return new Map([...rows].map((r) => [r.id, { securityTxt: r.sec, pmp: readPmpSecurity(r.pmp)?.fields.source_code ?? null }]));
+}
+
 /** The programs to check now, most urgent first. `requested` is every program
- *  with an uploaded recipe. */
-export async function dueGithubLinks(requested: ReadonlySet<string>, limit: number, network = "mainnet"): Promise<DueProgram[]> {
+ *  with an uploaded recipe. Reads no `facts`. */
+export async function dueGithubLinks(
+  requested: ReadonlySet<string>,
+  sources: ReadonlyMap<string, Sources>,
+  limit: number,
+  network = "mainnet",
+): Promise<DueProgram[]> {
   const recipes = JSON.stringify([...requested]);
+  const named = JSON.stringify([...sources].map(([id, s]) => ({ id, s: `${s.securityTxt ?? ""} ${s.pmp ?? ""}` })));
   const rows = await db.execute<DueProgram & Record<string, unknown>>(sql`
     with req as (select value as id from jsonb_array_elements_text(${recipes}::text::jsonb)),
+    src as (select id, s from jsonb_to_recordset(${named}::text::jsonb) as x(id text, s text)),
     could as (
-      select s.id, s.last_event_at, s.facts->'pmpSecurity' as pmp,
-        md5(jsonb_build_array(
-          s.authority, s.verified, extract(epoch from s.last_event_at), req.id is not null,
-          s.facts->'securityTxt'->>'source_code', s.facts->'pmpSecurity'
-        )::text) as seen
-      from subjects s left join req on req.id = s.id
-      where s.kind = 'program' and s.network = ${network}
-        and s.facts->>'closedAt' is null
-        and (
-          s.verified
-          or req.id is not null
-          or s.facts->'securityTxt'->>'source_code' ilike '%github.com%'
-          or (s.facts->>'hasSecurityTxt' = 'true' and s.repo_url ilike '%github.com%')
-          or (s.facts->'pmpSecurity')::text ilike '%github.com%'
-        )
+      select s.id, s.last_event_at,
+        md5(jsonb_build_array(s.authority, s.verified, extract(epoch from s.last_event_at), req.id is not null, src.s)::text) as seen
+      from subjects s left join req on req.id = s.id left join src on src.id = s.id
+      where s.kind = 'program' and s.network = ${network} and (s.verified or req.id is not null or src.id is not null)
     ),
     ranked as (
       select c.*, l.attempted_at,
@@ -85,13 +99,27 @@ export async function dueGithubLinks(requested: ReadonlySet<string>, limit: numb
         end as why
       from could c left join github_links l on l.network = ${network} and l.program_id = c.id
     )
-    select id, seen, why, pmp, previous from ranked
+    select id, seen, why, previous from ranked
     where why is not null
     order by case why when 'changed' then 0 when 'retry' then 1 else 2 end,
       case when why = 'changed' then last_event_at end desc nulls last,
       attempted_at asc nulls first, id
     limit ${limit}`);
   return [...rows];
+}
+
+const FULL_READ_MS = 24 * 3_600_000;
+let known = new Map<string, Sources>();
+let fullReadAt = 0;
+
+async function currentSources(): Promise<Map<string, Sources>> {
+  if (Date.now() - fullReadAt > FULL_READ_MS) {
+    known = await githubSources("mainnet", false);
+    fullReadAt = Date.now();
+  } else {
+    for (const [id, s] of await githubSources("mainnet", true)) known.set(id, s);
+  }
+  return known;
 }
 
 export interface GithubLinksResult {
@@ -105,7 +133,7 @@ export interface GithubLinksResult {
 type Check = (programId: string, pmpSource: string | null, previous: PreviousLink | null) => Promise<GithubLinkCheck>;
 
 export async function sweepGithubLinks(
-  opts: { max?: number; network?: string; check?: Check; requested?: ReadonlySet<string> } = {},
+  opts: { max?: number; network?: string; check?: Check; requested?: ReadonlySet<string>; sources?: ReadonlyMap<string, Sources> } = {},
 ): Promise<GithubLinksResult> {
   const none = { checked: 0, linked: 0, unknown: 0 };
   const max = opts.max ?? MAX;
@@ -116,7 +144,8 @@ export async function sweepGithubLinks(
   if (!requested.size) return { ...none, skipped: "no-requests" };
 
   const network = opts.network ?? "mainnet";
-  const due = await dueGithubLinks(requested, max, network);
+  const sources = opts.sources ?? (await currentSources());
+  const due = await dueGithubLinks(requested, sources, max, network);
   if (!due.length) return { ...none, skipped: "nothing-due" };
 
   const check = opts.check ?? liveCheck();
@@ -124,7 +153,7 @@ export async function sweepGithubLinks(
   let inARow = 0;
   for (const p of due) {
     const at = new Date();
-    const c = await check(p.id, readPmpSecurity(p.pmp)?.fields.source_code ?? null, p.previous);
+    const c = await check(p.id, sources.get(p.id)?.pmp ?? null, p.previous);
     await saveGithubLink(c, at, network, db, p.seen);
     r.checked++;
     if (c.verdict === "linked") r.linked++;

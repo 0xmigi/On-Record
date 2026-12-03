@@ -4,7 +4,7 @@ import { after, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema, type GithubLinkCheck } from "@onrecord/core";
-import { dueGithubLinks, sweepGithubLinks } from "./github-links.js";
+import { dueGithubLinks, githubSources, sweepGithubLinks } from "./github-links.js";
 
 const local = /@(localhost|127\.0\.0\.1)[:/]/.test(process.env.DATABASE_URL ?? "");
 const skip = local ? false : "needs DATABASE_URL on localhost";
@@ -24,9 +24,9 @@ const refuse = (id: string) => answer(id, { verdict: "not-linked", reason: "no-c
 async function program(id: string, over: Partial<typeof schema.subjects.$inferInsert> = {}) {
   await db.insert(schema.subjects).values({ id, kind: "program", network: NET, verified: true, authority: "A", lastEventAt: new Date("2026-12-01"), ...over });
 }
-const due = async (req: ReadonlySet<string> = REQ, limit = 50) => (await dueGithubLinks(req, limit, NET)).map((d) => `${d.id}:${d.why}`);
-const run = (check: (id: string) => GithubLinkCheck, req: ReadonlySet<string> = REQ, max = 50) =>
-  sweepGithubLinks({ network: NET, requested: req, max, check: async (id) => check(id) });
+const due = async (req: ReadonlySet<string> = REQ, limit = 50) => (await dueGithubLinks(req, await githubSources(NET, false), limit, NET)).map((d) => `${d.id}:${d.why}`);
+const run = async (check: (id: string) => GithubLinkCheck, req: ReadonlySet<string> = REQ, max = 50) =>
+  sweepGithubLinks({ network: NET, requested: req, sources: await githubSources(NET, false), max, check: async (id) => check(id) });
 const row = async (id: string) => (await db.select().from(schema.githubLinks).where(and(eq(schema.githubLinks.network, NET), eq(schema.githubLinks.programId, id))))[0];
 const age = (id: string, interval: string) =>
   db.execute(sql`update github_links set attempted_at = now() - ${interval}::interval where network = ${NET} and program_id = ${id}`);
@@ -50,8 +50,15 @@ test("only programs that could point at a repo are checked", { skip }, async () 
   await program("t-sec", { verified: false, facts: { securityTxt: { source_code: "https://github.com/a/b" } } });
   await program("t-pmp", { verified: false, facts: { pmpSecurity: { source_code: "https://github.com/a/b" } } });
   await program("t-plain", { verified: false, repoUrl: "https://github.com/a/b" });
-  await program("t-closed", { facts: { closedAt: "2026-12-01T00:00:00Z" } });
   assert.deepEqual((await due(RECIPE)).sort(), ["t-pmp:changed", "t-recipe:changed", "t-sec:changed", "t-verified:changed"]);
+});
+
+test("between full reads, only lately changed programs are read in full", { skip }, async () => {
+  const facts = { securityTxt: { source_code: "https://github.com/a/b" } };
+  await program("t-old", { verified: false, facts, lastEventAt: new Date("2021-01-01") });
+  await program("t-now", { verified: false, facts, lastEventAt: new Date() });
+  assert.deepEqual([...(await githubSources(NET, true)).keys()], ["t-now"]);
+  assert.deepEqual([...(await githubSources(NET, false)).keys()].sort(), ["t-now", "t-old"]);
 });
 
 test("once answered, left alone until something changes", { skip }, async () => {

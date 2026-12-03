@@ -40,8 +40,12 @@ interface Light {
 
 const LIGHT = sql`id, authority, facts->'multisig'->>'address' as multisig, facts->>'closedAt' is not null as closed,
   verified, coalesce(last_event_at, first_seen_at) as at, first_deploy_at`;
-/** one parameter, not one per id: a busy wallet's list would pass the limit */
-const list = (xs: Iterable<string>) => sql`(select jsonb_array_elements_text(${JSON.stringify([...xs])}::text::jsonb))`;
+/** A plain list, never a subquery: with one, the planner can't tell how short the
+ *  list is and reads every program's facts instead of the index. That was
+ *  10-30s a page on mainnet (3 Dec 2026). */
+const list = (xs: Iterable<string>) => sql`(${sql.join([...xs].map((x) => sql`${x}`), sql`, `)})`;
+/** ids per query, well under Postgres's parameter limit */
+const CHUNK = 1000;
 const SCOPE = sql`kind = 'program' and network = ${NET}`;
 
 export async function buildGithubAccount(
@@ -83,6 +87,7 @@ export async function buildGithubAccount(
     if (!mine.has(id)) mine.set(id, new Set());
     mine.get(id)!.add(r);
   };
+  if (!candidates.length) candidates.push(""); // an empty list isn't valid SQL
   const [deployed, controls, multisig] = await Promise.all([
     db.execute(sql`
       select fee_payer as address, program_id as id from loader_txns
@@ -97,7 +102,9 @@ export async function buildGithubAccount(
   add(multisig as unknown as Light[]);
   const deploys = deployed as unknown as { address: string; id: string }[];
   const missing = [...new Set(deploys.map((d) => d.id))].filter((id) => !programs.has(id));
-  if (missing.length) add((await db.execute(sql`select ${LIGHT} from subjects where ${SCOPE} and id in ${list(missing)}`)) as unknown as Light[]);
+  for (let i = 0; i < missing.length; i += CHUNK) {
+    add((await db.execute(sql`select ${LIGHT} from subjects where ${SCOPE} and id in ${list(missing.slice(i, i + CHUNK))}`)) as unknown as Light[]);
+  }
   for (const d of deploys) if (programs.has(d.id)) role(d.address, d.id, "deployed");
   for (const p of controls as unknown as Light[]) role(p.authority!, p.id, "controls");
   for (const p of multisig as unknown as Light[]) role(p.multisig!, p.id, "multisig");
